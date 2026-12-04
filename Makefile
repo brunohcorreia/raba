@@ -85,6 +85,10 @@ install-raba:
 	$(INSTALL_PROGRAM) integration/init/runit/raba/finish $(DESTDIR)$(DATADIR)/raba/init/runit/finish
 	$(INSTALL_PROGRAM) integration/init/s6/raba/run       $(DESTDIR)$(DATADIR)/raba/init/s6/run
 	$(INSTALL_DATA)    integration/init/dinit-raba        $(DESTDIR)$(DATADIR)/raba/init/dinit-raba
+	$(INSTALL_PROGRAM) integration/init/openrc-raba-quit      $(DESTDIR)$(DATADIR)/raba/init/openrc-raba-quit
+	$(INSTALL_PROGRAM) integration/init/runit/raba-quit/run   $(DESTDIR)$(DATADIR)/raba/init/runit/raba-quit-run
+	$(INSTALL_PROGRAM) integration/init/s6/raba-quit/up       $(DESTDIR)$(DATADIR)/raba/init/s6/raba-quit-up
+	$(INSTALL_DATA)    integration/init/dinit-raba-quit       $(DESTDIR)$(DATADIR)/raba/init/dinit-raba-quit
 	$(INSTALL_DATA) man/raba.8       $(DESTDIR)$(MANDIR)/man8/raba.8
 	$(INSTALL_DATA) man/raba-setup.8 $(DESTDIR)$(MANDIR)/man8/raba-setup.8
 	$(INSTALL_DATA) man/raba-ctl.1   $(DESTDIR)$(MANDIR)/man1/raba-ctl.1

@@ -72,10 +72,19 @@ away, and treat losing the terminal as a reason to stop drawing rather than to f
 it. **Whoever is second wins, and RABA yields.** A splash is not worth
 contending over.
 
-### Older splashes
+### `fbsplash`
 
-`fbsplash` / `splashutils` is effectively dead but still installable on Gentoo. Same
-treatment: detect, yield, exit 0.
+Not dead, and not only Gentoo's. Alpine's `initramfs-init` starts it on every boot that has
+`splash=` on the kernel command line and an image to show, with `setsid` and in the
+background, after the root filesystem is mounted.
+
+Same treatment as any other: a terminal already in `KD_GRAPHICS` is a terminal RABA yields.
+There is no named check for `fbsplash`, so the logged reason is the generic one rather than
+its name.
+
+Leaving `splash=` off the kernel command line leaves `fbsplash` unstarted. `initramfs-init`
+parses `quiet` independently, so the quiet boot RABA wants does not require it. See
+[alpine.md](alpine.md).
 
 ---
 
@@ -148,9 +157,23 @@ which is better.
 
 If RABA holds tty1 and `getty@tty1` starts, they fight over the same device.
 
-The fix is not to hardcode a terminal. Acquire a free one with `VT_OPENQRY`, the way
-psplash does, activate it, and switch back on exit. A terminal nothing else claims cannot
-be contended.
+The first half of the fix is not to hardcode a terminal. Acquire a free one with
+`VT_OPENQRY`, the way psplash does, activate it, and switch back on exit.
+
+**That is not sufficient, and the limit is measurable.** `VT_OPENQRY` reports a terminal
+that is free at the moment of the call; it reserves nothing. Where the splash runs before
+the terminal's eventual owner starts, the answer is correct when given and wrong by the
+time it matters.
+
+Alpine is the case on record. `/etc/inittab` respawns `getty` on tty1 through tty6, and
+busybox init starts those entries only after `openrc default` finishes — after the `boot`
+runlevel the splash starts from. With `Tty=auto` the animation and a login prompt share one
+screen. With `Tty=` pinned outside the range `inittab` uses, they do not. See
+[alpine.md](alpine.md).
+
+The same shape reaches any greeter that opens a terminal by name afterwards, including a
+text-mode greeter on a machine with no `display-manager.service` for `raba-quit.service` to
+be ordered against.
 
 ### kmscon
 

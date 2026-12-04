@@ -44,7 +44,8 @@ not need a GPU driver, and does not require DRM modules in the initramfs.
 	it, which is not recommended.
 
 *--tty* _n_|*auto*
-	*Boot.Tty*: the virtual terminal to draw on, or *auto* for a free one.
+	*Boot.Tty*: the virtual terminal to draw on, or *auto* for the highest
+	free one.
 
 *--config* _path_
 	Read _path_ instead of _/etc/raba/raba.conf_. The distribution's

@@ -129,6 +129,24 @@ pub fn open_query<F: AsFd>(fd: F) -> Result<Option<u16>, Errno> {
     Ok(u16::try_from(number).ok())
 }
 
+/// The highest terminal in `1..=15` that nothing has allocated.
+///
+/// `VT_GETSTATE` reports allocation as a 16-bit mask — bit 0 is `tty0`, which
+/// is always set, and bit *n* is `tty`*n* (`vt_ioctl.c`: `vt_get_vtstat`). It
+/// therefore answers for `tty1` through `tty15` and no further, and the search
+/// stops where the answer stops being checkable rather than guessing on past
+/// it.
+///
+/// Highest first, because the competition is at the bottom: `getty` tables,
+/// `inittab` and display managers name terminals in `tty1`..`tty7`, and nothing
+/// in ordinary use names `tty15`.
+///
+/// `None` when every terminal in range is allocated.
+#[must_use]
+pub fn highest_free(state: u16) -> Option<u16> {
+    (1..=15).rev().find(|number| state & (1 << number) == 0)
+}
+
 /// Which terminal is displayed, and which are allocated.
 pub fn get_state<F: AsFd>(fd: F) -> Result<VtStat, Errno> {
     // SAFETY: VT_GETSTATE writes a `struct vt_stat` through the argument pointer,

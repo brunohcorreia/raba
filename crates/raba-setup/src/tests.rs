@@ -63,6 +63,8 @@ impl Host for Fake {
         self.did.push(Did::Surveyed);
         machine::Survey {
             generators: self.survey.generators.clone(),
+            init: self.survey.init,
+            mkinitfs: self.survey.mkinitfs,
             hooks: self.survey.hooks.clone(),
             images: self.survey.images.clone(),
             unreadable: self.survey.unreadable.clone(),
@@ -123,11 +125,23 @@ impl Machine {
     fn new() -> Machine {
         Machine(machine::Survey {
             generators: vec![machine::Generator::Mkinitcpio],
+            init: machine::Init::Systemd,
+            mkinitfs: false,
             hooks: Some(["base", "encrypt", "raba", "filesystems"].map(str::to_owned).to_vec()),
             images: Vec::new(),
             unreadable: None,
             tpm: machine::Tpm::Clear,
         })
+    }
+
+    /// An Alpine-shaped machine: OpenRC, mkinitfs, no generator that can carry
+    /// RABA into an image. See `docs/alpine.md`.
+    fn alpine(mut self) -> Machine {
+        self.0.generators.clear();
+        self.0.hooks = None;
+        self.0.init = machine::Init::OpenRc;
+        self.0.mkinitfs = true;
+        self
     }
 
     fn no_generator(mut self) -> Machine {
@@ -297,6 +311,17 @@ fn the_running_system_is_the_one_root_that_gets_past_the_gate() {
 fn a_machine_with_no_initramfs_generator_has_nothing_to_rebuild() {
     let scratch = Scratch::new("no-gen").theme("arch").config("[Boot]\nTheme=arch\n");
     let mut host = Machine::new().no_generator().into_host();
+    let answer = permission(&mut host, &here(), &scratch.places(), true, true).expect("an answer");
+    assert!(matches!(answer, Permission::NothingToRebuild));
+}
+
+/// Alpine: `mkinitfs` builds the image and cannot carry RABA, so there is no
+/// generator to rebuild. The answer is the same as having none at all, which
+/// is the honest one. See `docs/alpine.md`.
+#[test]
+fn an_alpine_machine_has_no_initramfs_to_rebuild() {
+    let scratch = Scratch::new("alpine").theme("alpine").config("[Boot]\nTheme=alpine\n");
+    let mut host = Machine::new().alpine().into_host();
     let answer = permission(&mut host, &here(), &scratch.places(), true, true).expect("an answer");
     assert!(matches!(answer, Permission::NothingToRebuild));
 }

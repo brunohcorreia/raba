@@ -72,8 +72,13 @@ initramfs and reports a mismatch.
 	Default: *auto*
 
 *Tty=*_n_|*auto*
-	Virtual terminal to draw on. *auto* asks the kernel for a free one, which is
-	the only setting that cannot land on top of something already in use.
+	Virtual terminal to draw on. *auto* takes the highest terminal the kernel
+	reports as unallocated, which keeps the splash out of the range *getty*
+	tables and greeters name.
+
+	Nothing reserves a terminal. A program that opens one by number afterwards
+	gets it, whatever the splash chose, so *auto* lowers the chance of a
+	collision rather than removing it.
 
 	A terminal named by number is taken whatever is on it — that is what naming
 	one means. Naming the terminal that is *already displayed* has one further

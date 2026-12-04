@@ -129,6 +129,27 @@ fn move_kernel_messages(control: &File, aside: u16) -> Option<u8> {
     Some(before)
 }
 
+/// Which terminal to draw on when `Boot.Tty` is `auto`.
+///
+/// [`ioctl::highest_free`] first and `VT_OPENQRY` only as a fallback, because
+/// `VT_OPENQRY` answers with the *lowest* free terminal — the one most likely
+/// to be claimed by name a moment later.
+///
+/// Neither call reserves anything. The kernel offers no way to hold a terminal
+/// against an open by name, so this chooses a terminal nothing is in the habit
+/// of naming instead. Alpine is the case on record: `inittab` sends `getty` to
+/// `tty1`..`tty6` only after the runlevel the splash starts from, so the lowest
+/// free terminal at the moment of asking is one of the terminals a `getty` is
+/// about to take. See `docs/alpine.md` and `docs/risks.md`.
+fn free_terminal(control: &File, allocated: u16) -> Result<u16, Error> {
+    if let Some(number) = ioctl::highest_free(allocated) {
+        return Ok(number);
+    }
+    ioctl::open_query(control)
+        .map_err(|e| Error::Ioctl("VT_OPENQRY", e))?
+        .ok_or(Error::NoFreeTerminal)
+}
+
 fn open_console(path: &str) -> io::Result<File> {
     OpenOptions::new()
         .read(true)
@@ -233,9 +254,7 @@ impl Vt {
 
         let number = match wanted {
             Some(number) => number,
-            None => ioctl::open_query(&control)
-                .map_err(|e| Error::Ioctl("VT_OPENQRY", e))?
-                .ok_or(Error::NoFreeTerminal)?,
+            None => free_terminal(&control, state.state)?,
         };
 
         let path = format!("/dev/tty{number}");
@@ -552,3 +571,6 @@ impl Drop for Vt {
         let _ = self.restore();
     }
 }
+
+#[cfg(test)]
+mod tests;

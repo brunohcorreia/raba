@@ -1,0 +1,16 @@
+# End the RABA boot splash under dinit. Install as /etc/dinit.d/raba-quit.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The counterpart to raba-quit.service. Without it the splash never receives a
+# Quit: Boot.Timeout reveals the console but leaves the process running, by
+# design, so that a boot which resumes can take the screen back.
+#
+# `after = login` places this on the far side of the thing raba-quit.service is
+# ordered after. dinit ignores an `after` naming a service that is not there, so
+# a machine with no login service runs this as soon as its dependencies allow.
+type = scripted
+command = /usr/bin/raba-ctl quit --wait
+# A splash that was never started must not fail the boot it was decorating.
+# raba-ctl exits 0 when nothing is listening; this covers the rest.
+restart = false
+after = login

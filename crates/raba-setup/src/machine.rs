@@ -247,12 +247,86 @@ pub fn currency(image: &Image, frozen_now: &str, sources: &[Option<u64>]) -> Cur
     }
 }
 
+/// Which init system starts things on this machine.
+///
+/// `raba-setup` printed `systemctl enable` on every machine until an Alpine
+/// install showed what that advice is worth where there is no systemd: a
+/// command that does not exist, given to somebody following instructions. See
+/// `docs/alpine.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Init {
+    Systemd,
+    OpenRc,
+    Runit,
+    S6,
+    Dinit,
+    /// Nothing recognised. The advice falls back to naming `raba-ctl` and the
+    /// shipped service files, which is true whatever is running.
+    Unknown,
+}
+
+impl Init {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Systemd => "systemd",
+            Self::OpenRc => "OpenRC",
+            Self::Runit => "runit",
+            Self::S6 => "s6",
+            Self::Dinit => "dinit",
+            Self::Unknown => "an unrecognised init system",
+        }
+    }
+}
+
+/// Which init system is running, from what it leaves on the filesystem.
+///
+/// Ordered by how specific the evidence is. `/run` entries come first because
+/// they exist only while that init is the one running; a machine can carry
+/// another init's packages without running it.
+#[must_use]
+pub fn init(root: &Root) -> Init {
+    if root.path("/run/systemd/system").is_dir() {
+        return Init::Systemd;
+    }
+    if root.path("/run/openrc").is_dir() || root.path("/run/s6-rc").is_dir() {
+        // s6-rc is commonly layered over OpenRC-style runlevels; the s6 marker
+        // is checked again below for machines that have only that one.
+        if root.path("/run/openrc").is_dir() {
+            return Init::OpenRc;
+        }
+        return Init::S6;
+    }
+    if root.path("/etc/runlevels").is_dir() && root.path("/etc/init.d").is_dir() {
+        return Init::OpenRc;
+    }
+    if root.path("/etc/sv").is_dir() || root.path("/etc/runit").is_dir() {
+        return Init::Runit;
+    }
+    if root.path("/etc/s6").is_dir() || root.path("/etc/s6-rc").is_dir() {
+        return Init::S6;
+    }
+    if root.path("/etc/dinit.d").is_dir() {
+        return Init::Dinit;
+    }
+    Init::Unknown
+}
+
 // -------------------------------------------------------------------- I/O ---
 
 /// Everything the dry run found out, in one pass.
 #[derive(Debug)]
 pub struct Survey {
     pub generators: Vec<Generator>,
+    /// What starts services here, so that the advice names a command this
+    /// machine has.
+    pub init: Init,
+    /// Alpine builds its initramfs with `mkinitfs`, which has no hook: a
+    /// feature file can place RABA inside the image and nothing in the image
+    /// will run it. Detected so that the report can say so, and deliberately
+    /// not a [`Generator`] — that enum means "rebuild this and RABA is in it",
+    /// which is the one thing `mkinitfs` cannot do. See `docs/alpine.md`.
+    pub mkinitfs: bool,
     pub hooks: Option<Vec<String>>,
     pub images: Vec<Image>,
     /// Why there are no images, when the reason is not "there are none".
@@ -315,7 +389,9 @@ pub fn survey(root: &Root) -> Survey {
         Ok(found) => (found, None),
         Err(why) => (Vec::new(), Some(why)),
     };
-    Survey { generators, hooks, images, unreadable, tpm: tpm(root) }
+    let mkinitfs = root.path("/etc/mkinitfs/mkinitfs.conf").is_file();
+
+    Survey { generators, init: init(root), mkinitfs, hooks, images, unreadable, tpm: tpm(root) }
 }
 
 /// Initramfs images in `/boot`, newest first.

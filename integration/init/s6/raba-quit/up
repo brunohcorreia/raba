@@ -1,0 +1,15 @@
+#!/bin/sh
+# End the RABA boot splash under s6-rc. Install as the `up` script of a oneshot.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The counterpart to raba-quit.service. Without it the splash never receives a
+# Quit: Boot.Timeout reveals the console but leaves the process running, by
+# design, so that a boot which resumes can take the screen back.
+#
+# s6-rc orders by dependency, so this oneshot belongs in the bundle that brings
+# the machine up, with the display manager or the getty bundle among its
+# dependencies. Declaring that is the installer's job: the dependency names a
+# service this project does not ship and cannot guess.
+#
+# `|| true`: a splash that was never started must not fail the bundle.
+/usr/bin/raba-ctl quit --wait || true

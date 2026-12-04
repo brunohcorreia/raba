@@ -1,0 +1,45 @@
+#!/bin/sh
+# End the RABA boot splash under runit. Install as /etc/sv/raba-quit/run.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ---------------------------------------------------------------------------
+# runit has no ordering, and this file does not pretend otherwise.
+#
+# runsvdir starts every enabled service at once. There is no `after`, no
+# dependency and no "last in the runlevel", so there is no moment this script
+# can be scheduled at that means "the boot is done". Enabling it as an ordinary
+# service would end the splash immediately.
+#
+# Two honest ways to use it:
+#
+#   1. Call `raba-ctl quit --wait` from the `run` script of whatever takes the
+#      screen — the display manager's service, or the getty's. That is the
+#      event, named directly.
+#
+#   2. Enable this service and give it a condition to wait for. `RABA_QUIT_WHEN`
+#      is a command run until it succeeds; the splash ends when it does.
+#      For example, on Void:
+#
+#          RABA_QUIT_WHEN='sv check lightdm'
+#
+# With no condition set this waits for Boot.Timeout to do the work instead,
+# which is the behaviour of a machine with this service left disabled.
+# ---------------------------------------------------------------------------
+
+exec 2>&1
+
+if [ -z "${RABA_QUIT_WHEN}" ]; then
+    echo "raba-quit: RABA_QUIT_WHEN is not set; leaving the splash to Boot.Timeout"
+    exec sv down raba-quit
+fi
+
+while ! sh -c "${RABA_QUIT_WHEN}" > /dev/null 2>&1; do
+    sleep 1
+done
+
+/usr/bin/raba-ctl quit --wait || true
+
+# runsv restarts a service that exits, and ending the splash twice would mean
+# ending whatever started after it. Down once the work is done, the way
+# integration/init/runit/raba/finish does.
+exec sv down raba-quit

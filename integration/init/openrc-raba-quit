@@ -1,0 +1,46 @@
+#!/sbin/openrc-run
+# End the RABA boot splash. Install as /etc/init.d/raba-quit.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The counterpart to raba-quit.service. Without it the splash never receives a
+# Quit: Boot.Timeout reveals the console but leaves the process running, by
+# design, so that a boot which resumes can take the screen back. Under systemd
+# raba-quit.service sends the event; under OpenRC this does.
+#
+# `after *` is OpenRC's way of saying last in the runlevel, which is as close to
+# "the boot is done" as the runlevel model gets.
+#
+# Boot.Timeout remains the backstop. A machine that never reaches the default
+# runlevel gets its console back on the timeout rather than keeping a splash.
+
+# shellcheck disable=SC2034
+# `description`, `command`, `command_background` and `pidfile` are read by
+# openrc-run, which sources this file. shellcheck sees assignments with no
+# reader and cannot see the framework that reads them.
+description="Terminate the RABA boot splash"
+
+depend() {
+    after *
+}
+
+start() {
+    ebegin "Terminating the RABA boot splash"
+    # The outro plays, the terminal is restored, and raba exits on its own.
+    # Exits 0 when nothing is listening — a splash that was never started must
+    # not fail the runlevel that was tidying up after it.
+    /usr/bin/raba-ctl quit --wait
+
+    # raba ending is success, and `start-stop-daemon`'s pid file cannot say so:
+    # OpenRC finds the file, finds no process, and reports `crashed` for the
+    # rest of the boot. `zap` is OpenRC's own way of recording that a service
+    # ended on purpose. Failure here is cosmetic and must not fail the runlevel.
+    rc-service raba zap > /dev/null 2>&1 || true
+
+    # Always. See above: this service tidies up, and tidying up cannot be the
+    # reason a boot is marked failed.
+    eend 0
+}
+
+stop() {
+    return 0
+}

@@ -316,6 +316,7 @@ Braille or sextants.
 | [docs/protocol.md](docs/protocol.md) | the control socket's wire protocol |
 | [docs/boot-order.md](docs/boot-order.md) | kernel parameters and hook placement |
 | [docs/coexistence.md](docs/coexistence.md) | Plymouth, getty, and when not to draw |
+| [docs/alpine.md](docs/alpine.md) | musl, busybox init and OpenRC: what runs there and what does not |
 | [docs/secure-boot.md](docs/secure-boot.md) | Secure Boot, TPM measurements, lockdown |
 | [docs/packaging.md](docs/packaging.md) | packaging conventions, and the practices RABA refuses |
 | [docs/compatibility.md](docs/compatibility.md) | what an upgrade may never break |

@@ -7,6 +7,10 @@
 # your initramfs has no RABA in it, or alongside one that does: a second
 # instance finds the first on the control socket and declines.
 
+# shellcheck disable=SC2034
+# `description`, `command`, `command_background` and `pidfile` are read by
+# openrc-run, which sources this file. shellcheck sees assignments with no
+# reader and cannot see the framework that reads them.
 description="RABA boot splash"
 
 command="/usr/bin/raba"

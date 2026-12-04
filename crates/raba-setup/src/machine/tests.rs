@@ -458,3 +458,71 @@ fn the_one_shipped_runner_tells_the_three_outcomes_apart() {
         "a program that is not installed is not a program that said no"
     );
 }
+
+// --- which init system starts things ------------------------------------------
+
+/// A root with the given directories in it, and nothing else.
+fn machine(name: &str, dirs: &[&str]) -> (PathBuf, Root) {
+    let mut path = std::env::temp_dir();
+    path.push(format!("raba-setup-init-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("a root");
+    for dir in dirs {
+        std::fs::create_dir_all(path.join(dir.trim_start_matches('/'))).expect("a directory");
+    }
+    (path.clone(), Root::new(path))
+}
+
+#[test]
+fn a_running_systemd_is_recognised_by_what_it_leaves_in_run() {
+    let (path, root) = machine("systemd", &["/run/systemd/system", "/etc/init.d"]);
+    // `/etc/init.d` as well, because a systemd machine can carry sysvinit
+    // scripts and the `/run` evidence has to win.
+    assert_eq!(init(&root), Init::Systemd);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[test]
+fn alpine_is_recognised_as_openrc() {
+    let (path, root) = machine("openrc", &["/etc/runlevels", "/etc/init.d"]);
+    assert_eq!(init(&root), Init::OpenRc);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[test]
+fn a_runit_machine_is_recognised_by_its_service_directory() {
+    let (path, root) = machine("runit", &["/etc/sv"]);
+    assert_eq!(init(&root), Init::Runit);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[test]
+fn dinit_is_recognised_by_its_service_directory() {
+    let (path, root) = machine("dinit", &["/etc/dinit.d"]);
+    assert_eq!(init(&root), Init::Dinit);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+/// Nothing recognised is a real answer and not a panic: the advice falls back
+/// to naming `raba-ctl`, which is true whatever is running.
+#[test]
+fn an_unrecognised_machine_says_so() {
+    let (path, root) = machine("bare", &["/etc"]);
+    assert_eq!(init(&root), Init::Unknown);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+/// `mkinitfs` is detected and is deliberately not a [`Generator`]: that enum
+/// means "rebuild this and RABA is in it", which `mkinitfs` cannot do. See
+/// `docs/alpine.md`.
+#[test]
+fn mkinitfs_is_found_without_becoming_a_generator() {
+    let (path, root) = machine("mkinitfs", &["/etc/mkinitfs", "/etc/runlevels", "/etc/init.d"]);
+    std::fs::write(path.join("etc/mkinitfs/mkinitfs.conf"), b"features=\"base\"\n")
+        .expect("a mkinitfs.conf");
+    let found = survey(&root);
+    assert!(found.mkinitfs, "mkinitfs.conf is there and was not seen");
+    assert!(found.generators.is_empty(), "{:?}", found.generators);
+    assert_eq!(found.init, Init::OpenRc);
+    let _ = std::fs::remove_dir_all(path);
+}

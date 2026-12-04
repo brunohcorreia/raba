@@ -157,12 +157,47 @@ The initramfs starts one, a service starts another, both draw. Garbage on screen
 > Mitigation: pidfile plus an abstract-namespace socket lock. Second instance detects the
 > first and exits 0 silently.
 
-### `getty` on the same VT
+### `getty` on the same VT — **mitigation measured and found incomplete**
 
 If RABA draws on tty1 and `getty@tty1` starts, they fight.
 
 > Mitigation: acquire a free VT with `VT_OPENQRY` the way psplash does, rather than
 > hardcoding tty1. Costs a VT switch, removes a whole class of conflict.
+
+`VT_OPENQRY` reports a terminal that is free when it is called. It does not reserve one.
+Where the splash starts before the terminal's eventual owner does, the answer is correct
+and then stops being correct.
+
+Alpine is the measured case: `/etc/inittab` respawns `getty` on tty1 through tty6, and
+busybox init starts those entries only after `openrc default` completes — later than the
+`boot` runlevel the splash starts from. The animation and a login prompt end up on one
+screen. See [alpine.md](alpine.md).
+
+The same shape applies to any greeter that opens a terminal by name after the splash has
+chosen one, including a TUI greeter ordered after `plymouth-quit-wait.service` on a machine
+that has no `display-manager.service`.
+
+Pinning `Tty=` outside the range the init system uses avoids it, and is a per-machine
+answer to a design question: whether the splash should hold a claim on the terminal rather
+than a report about it.
+
+### Leaving the screen, outside systemd — **not covered**
+
+`Boot.Timeout` reveals the console; it does not end the process. `Phase::Revealed` leaves
+only on `Event::Quit`, so that a boot which resumes can take the screen back. Under systemd
+`raba-quit.service` sends that event.
+
+Nothing sends it under OpenRC, runit, s6 or dinit. The service files hand off in `stop_pre`
+and its equivalents, which fire when the service is stopped, and no boot stops it.
+
+Measured on Alpine: the splash holds the screen for the whole of `Boot.Timeout`, reveals
+the console, and stays resident holding `/run/raba.sock` for the rest of the uptime. A
+later instance finds it on the socket and declines, correctly, for as long as the machine
+is up.
+
+> Mitigation: none written. The four non-systemd service files were shipped without a
+> counterpart to `raba-quit.service`, and the gap is in the design rather than in any one
+> of them.
 
 ### 256-colour themes on a 16-colour console
 

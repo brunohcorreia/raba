@@ -54,6 +54,21 @@ jobs:
       - run: shellcheck --severity=warning --shell=bash integration/tests/rabacheck/install/rabacheck
       - run: shellcheck --severity=warning --shell=dash integration/tests/rabacheck/hooks/rabacheck
       - run: shellcheck --severity=warning integration/dracut/50raba/*.sh
+      # The service files for the init systems that are not systemd. `openrc-run`
+      # is not a shell shellcheck can infer from the shebang; the rest are plain
+      # POSIX sh. They ship, so a syntax error in one is a boot that does not
+      # start its splash — or, for the quit services, one that never ends it.
+      - run: |
+          shellcheck --severity=warning --shell=sh \
+            integration/init/openrc-raba \
+            integration/init/openrc-raba-quit
+      - run: |
+          shellcheck --severity=warning \
+            integration/init/runit/raba/run \
+            integration/init/runit/raba/finish \
+            integration/init/runit/raba-quit/run \
+            integration/init/s6/raba/run \
+            integration/init/s6/raba-quit/up
       # The man pages are built by the PKGBUILD, so a syntax error in one is a
       # package that will not build — found exactly that way, once.
       - run: sudo apt-get install -y scdoc

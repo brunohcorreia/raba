@@ -142,8 +142,11 @@ impl std::fmt::Display for Theme {
 /// `Boot.Tty`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tty {
-    /// Ask the kernel for a free terminal — `VT_OPENQRY`. The default, and the
-    /// only setting that cannot land on top of something already in use.
+    /// The highest terminal the kernel reports as unallocated. The default.
+    ///
+    /// Highest rather than lowest because nothing reserves a terminal: the
+    /// choice avoids the range `getty` tables and greeters name, instead of
+    /// claiming one against them. See `docs/alpine.md`.
     Auto,
     /// `/dev/tty<n>`, whatever is on it.
     Fixed(u16),
@@ -1026,7 +1029,7 @@ impl Startup {
 
 fn terminal(tty: Tty) -> String {
     match tty {
-        Tty::Auto => "auto (a free one, from VT_OPENQRY)".to_owned(),
+        Tty::Auto => "auto (the highest free terminal)".to_owned(),
         Tty::Fixed(number) => format!("/dev/tty{number}"),
     }
 }

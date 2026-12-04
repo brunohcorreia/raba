@@ -297,6 +297,13 @@ fn dry_run(host: &mut dyn Host, root: &Root, places: &config::Places) -> ExitCod
         println!("  none found. RABA can still be started by your init system;");
         println!("  the splash then appears after the root filesystem is mounted.");
     }
+    if survey.mkinitfs {
+        println!("  mkinitfs is what builds this machine's image, and it has no hook:");
+        println!("  a feature file can put RABA inside the image, and nothing in the");
+        println!("  image will run it. Install dracut for a splash that starts in the");
+        println!("  initramfs, or use the init service below for one that starts after");
+        println!("  the root filesystem is mounted. See docs/alpine.md.");
+    }
     for generator in &survey.generators {
         println!("  {}", generator.name());
     }
@@ -327,12 +334,61 @@ fn dry_run(host: &mut dyn Host, root: &Root, places: &config::Places) -> ExitCod
     for generator in &survey.generators {
         println!("  sudo {}", generator.rebuild().join(" "));
     }
-    println!("  sudo systemctl enable raba-quit.service raba-quit-wait.service");
-    println!("     — or rely on Boot.Timeout, which needs nothing enabled");
+    quit_advice(survey.init);
     println!();
     println!("kernel command line: `quiet loglevel=3`, in that order, is recommended.");
     println!("Nothing above has been changed. `raba-setup --apply` rebuilds the image.");
     ExitCode::SUCCESS
+}
+
+/// How to make the splash leave, on the init system that is running.
+///
+/// `Boot.Timeout` reveals the console; it does not end the process, so that a
+/// boot which resumes can take the screen back. Something has to send the quit,
+/// and which something depends entirely on what starts services here. Printing
+/// one init system's command on every machine is how this came to tell Alpine
+/// users to run `systemctl`. See `docs/alpine.md`.
+fn quit_advice(init: machine::Init) {
+    let share = "/usr/share/raba/init";
+    // Named, because the commands below are only right if this is right, and a
+    // reader who knows the machine can see the mistake before running them.
+    if init != machine::Init::Unknown {
+        println!("  services here are started by {}", init.name());
+    }
+    match init {
+        machine::Init::Systemd => {
+            println!("  sudo systemctl enable raba-quit.service raba-quit-wait.service");
+        }
+        machine::Init::OpenRc => {
+            println!("  sudo install -Dm755 {share}/openrc-raba      /etc/init.d/raba");
+            println!("  sudo install -Dm755 {share}/openrc-raba-quit /etc/init.d/raba-quit");
+            // `boot` and not `sysinit`: the service needs `localmount`, which
+            // the sysinit runlevel runs before.
+            println!("  sudo rc-update add raba boot");
+            println!("  sudo rc-update add raba-quit default");
+        }
+        machine::Init::Runit => {
+            println!("  sudo cp -r {share}/runit/. /etc/sv/raba/");
+            println!("  sudo ln -s /etc/sv/raba /var/service/");
+            println!("     — runit has no ordering, so read the header of");
+            println!("       {share}/runit/raba-quit-run before enabling the quit service");
+        }
+        machine::Init::S6 => {
+            println!("  the service files are in {share}/s6/");
+            println!("     — the quit oneshot needs a dependency naming whatever takes");
+            println!("       the screen on this machine; see its header");
+        }
+        machine::Init::Dinit => {
+            println!("  sudo install -Dm644 {share}/dinit-raba      /etc/dinit.d/raba");
+            println!("  sudo install -Dm644 {share}/dinit-raba-quit /etc/dinit.d/raba-quit");
+        }
+        machine::Init::Unknown => {
+            println!("  no init system recognised. Start `raba` from whatever starts");
+            println!("  services here, and call `raba-ctl quit --wait` when the boot is");
+            println!("  done. The shipped service files are under {share}/.");
+        }
+    }
+    println!("     — or rely on Boot.Timeout, which needs nothing enabled");
 }
 
 fn hooks_advice(survey: &machine::Survey) {
