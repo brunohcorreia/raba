@@ -33,6 +33,11 @@ boot.
 	state-changing thing *raba-setup* does, and it is somebody else's program
 	doing it.
 
+	Not on a *tinyramfs*(8) machine. That generator writes the image named on
+	its command line and has no rebuild-everything mode, so there is no command
+	*raba-setup* could run without inventing a path to overwrite. The dry run
+	names the step and leaves the filename to you.
+
 	Refuses when there is no theme to put in the image, and when *raba* is not
 	in *HOOKS* — in both cases rebuilding would change nothing. Asks first when
 	a volume unlocks itself through a TPM; see *DISK ENCRYPTION*.
@@ -120,4 +125,4 @@ breaking unlock.
 # SEE ALSO
 
 *raba*(8), *raba.conf*(5), *raba-ctl*(1), *mkinitcpio*(8), *dracut*(8),
-*update-initramfs*(8), *systemd-cryptenroll*(1)
+*update-initramfs*(8), *tinyramfs*(8), *systemd-cryptenroll*(1)

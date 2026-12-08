@@ -39,7 +39,7 @@ mod machine;
 mod tests;
 mod theme;
 
-use machine::{Advice, Currency, Generator, Root, Tpm};
+use machine::{Advice, Currency, Generator, Root, TinyramfsAdvice, Tpm};
 use raba::config;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus};
@@ -293,7 +293,12 @@ fn dry_run(host: &mut dyn Host, root: &Root, places: &config::Places) -> ExitCod
 
     println!();
     println!("initramfs:");
-    if survey.generators.is_empty() {
+    // `mkinitfs` does not spare this line — it builds an image RABA cannot get
+    // into, so "none found" is still the answer and the paragraph below is the
+    // explanation. tinyramfs does spare it: it builds an image RABA can get
+    // into, and saying there is no generator above the advice for one would be
+    // this program contradicting itself in six lines.
+    if survey.generators.is_empty() && survey.tinyramfs.is_none() {
         println!("  none found. RABA can still be started by your init system;");
         println!("  the splash then appears after the root filesystem is mounted.");
     }
@@ -303,6 +308,10 @@ fn dry_run(host: &mut dyn Host, root: &Root, places: &config::Places) -> ExitCod
         println!("  image will run it. Install dracut for a splash that starts in the");
         println!("  initramfs, or use the init service below for one that starts after");
         println!("  the root filesystem is mounted. See docs/alpine.md.");
+    }
+    if let Some(hooks) = survey.tinyramfs.as_ref() {
+        println!("  tinyramfs");
+        tinyramfs_advice(hooks);
     }
     for generator in &survey.generators {
         println!("  {}", generator.name());
@@ -333,6 +342,13 @@ fn dry_run(host: &mut dyn Host, root: &Root, places: &config::Places) -> ExitCod
     println!("then:");
     for generator in &survey.generators {
         println!("  sudo {}", generator.rebuild().join(" "));
+    }
+    if survey.tinyramfs.is_some() {
+        println!("  sudo tinyramfs -f /boot/<the image this machine boots>");
+        println!("     — tinyramfs writes the image named on its command line and has");
+        println!("       no rebuild-everything mode, so this is the one step here that");
+        println!("       cannot be filled in for you, and the reason `--apply` leaves");
+        println!("       tinyramfs alone.");
     }
     quit_advice(survey.init);
     println!();
@@ -424,6 +440,34 @@ fn hooks_advice(survey: &machine::Survey) {
             println!("  HOOKS has `raba` *before* `encrypt`. RABA does not supply the");
             println!("  passphrase prompt, so the splash would be drawn over it. Move it:");
             println!("      {}", machine::suggested(hooks));
+        }
+    }
+}
+
+/// What `hooks=` says, on a machine tinyramfs builds.
+///
+/// The same job as [`hooks_advice`] for a generator with a different file, a
+/// different separator and one more ordering rule: tinyramfs runs the list in
+/// the order it is written, and nothing in it starts the device manager unless
+/// a hook does.
+fn tinyramfs_advice(hooks: &[String]) {
+    match machine::advise_tinyramfs(hooks) {
+        TinyramfsAdvice::Good => println!("    hooks= has `raba`, in a usable position"),
+        TinyramfsAdvice::NotInHooks => {
+            println!("    hooks= has no `raba`; the image will have no splash. Edit");
+            println!("    /etc/tinyramfs/config and make the line read:");
+            println!("        {}", machine::suggested_tinyramfs(hooks));
+        }
+        TinyramfsAdvice::BeforeDeviceManager => {
+            println!("    hooks= has `raba` before the hook that starts the device");
+            println!("    manager, so the splash opens a terminal before the console");
+            println!("    driver has bound. Move it:");
+            println!("        {}", machine::suggested_tinyramfs(hooks));
+        }
+        TinyramfsAdvice::BeforeLuks => {
+            println!("    hooks= has `raba` before `luks`. RABA does not supply the");
+            println!("    passphrase prompt, so the splash would be drawn over it. Move it:");
+            println!("        {}", machine::suggested_tinyramfs(hooks));
         }
     }
 }

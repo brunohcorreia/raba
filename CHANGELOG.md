@@ -14,6 +14,18 @@ control protocol have version numbers of their own — see
   console on `Boot.Timeout` and then stayed resident for the rest of the uptime,
   holding `/run/raba.sock`. Quit services now ship for OpenRC, dinit and s6. runit has
   no ordering and its file says so, offering a condition to wait for instead.
+- **A tinyramfs hook**, for the fourth initramfs generator and the first one
+  outside the three the distributions with the largest user counts use. tinyramfs
+  is POSIX shell, is what the KISS family builds images with, and has real hooks:
+  a build-time file that places the binary, the art and the frozen configuration,
+  and an init-time file sourced before the root filesystem is mounted — the
+  position dracut's `pre-trigger` gives. Two differences from the other three are
+  written down rather than discovered. `hooks=` is evaluated in the order it is
+  written and nothing enforces it, so `raba-setup` reports where `raba` sits
+  relative to the device manager and `luks` and prints the corrected line. And
+  tinyramfs writes the image named on its command line with no
+  rebuild-everything mode, so it is deliberately not a `Generator`: `--apply`
+  will not invent a path to overwrite. See [docs/integration.md](docs/integration.md).
 - **Tier 3b covers Alpine and Gentoo.** Alpine is the first distribution in the suite
   that does not run systemd — musl, busybox init, OpenRC — and the first boot of that
   path produced six defects. Gentoo builds from an image with no Rust installed. See

@@ -1,0 +1,36 @@
+# vim: set ft=sh:
+# shellcheck shell=sh
+# RABA's tinyramfs init-time hook.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Sourced by `eval_hooks init`: after `init_base` has mounted /proc, /sys, /dev
+# and /run, and before `mount_root`. The console driver has bound and the root
+# filesystem is still ahead, which is the same position dracut's `pre-trigger`
+# gives and the earliest one tinyramfs offers.
+#
+# **Order matters and tinyramfs will not enforce it.** `eval_hooks` walks the
+# `hooks=` list from /etc/tinyramfs/config in the order it is written, so
+# `raba` belongs after the device-manager hook — `eudev`, `mdev`, `mdevd` or
+# `systemd-udev` — and after `luks`, because cryptsetup prompts on the console
+# and RABA does not supply that prompt. See docs/luks.md.
+#
+# One limitation, recorded because it cannot be fixed from here: tinyramfs
+# answers a failed boot with `panic`, which drops to an interactive shell, and
+# `panic` is called directly rather than through anything a hook can wrap. A
+# rescue shell that appears under the splash is left to `Boot.Timeout`, which
+# reveals the console and is the backstop this case exists for.
+
+if command -v raba > /dev/null 2>&1; then
+    # Output to a file and not to the console: a splash that complains onto the
+    # screen it is drawing has defeated itself. /run is a tmpfs here and
+    # `boot_system` moves it into the real root before the pivot, so the
+    # complaint is readable after the boot.
+    raba_log=/dev/null
+    [ -w /run ] && raba_log=/run/raba.early.log
+
+    # Backgrounded, because the boot has to carry on. Being killed is not an
+    # event: /run/raba.state carries the terminal and the frame across
+    # switch_root, and whatever starts next picks the animation back up. See
+    # docs/early-boot.md.
+    raba > "$raba_log" 2>&1 &
+fi

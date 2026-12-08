@@ -526,3 +526,107 @@ fn mkinitfs_is_found_without_becoming_a_generator() {
     assert_eq!(found.init, Init::OpenRc);
     let _ = std::fs::remove_dir_all(path);
 }
+
+// ------------------------------------------------------------ tinyramfs ----
+
+/// A real one, in the shape `tinyramfs`(5) documents: shell, sourced by the
+/// generator, one comma-separated list.
+const TINY_CONF: &str = "\
+# vim: set ft=sh:
+root=UUID=4f0b
+#hooks=eudev,luks
+hooks=eudev,lvm,luks
+compress=zstd
+";
+
+#[test]
+fn the_tinyramfs_hooks_line_is_the_last_one_that_is_not_a_comment() {
+    let parsed = parse_tinyramfs_hooks(TINY_CONF).expect("a hooks line");
+    assert_eq!(parsed, hooks(&["eudev", "lvm", "luks"]));
+}
+
+#[test]
+fn quoted_tinyramfs_hooks_are_the_same_hooks() {
+    let parsed =
+        parse_tinyramfs_hooks("hooks=\"eudev, luks\" # the usual\n").expect("a hooks line");
+    assert_eq!(parsed, hooks(&["eudev", "luks"]));
+}
+
+/// A config with no `hooks=` is a generator that sources nothing, which is a
+/// different thing from a machine with no tinyramfs. The caller distinguishes
+/// them; this only reports what the file says.
+#[test]
+fn a_tinyramfs_config_with_no_hooks_line_yields_nothing_rather_than_a_guess() {
+    assert_eq!(parse_tinyramfs_hooks("root=UUID=4f0b\n"), None);
+}
+
+#[test]
+fn raba_after_the_device_manager_and_luks_is_where_it_belongs() {
+    assert_eq!(advise_tinyramfs(&hooks(&["eudev", "luks", "raba"])), TinyramfsAdvice::Good);
+}
+
+#[test]
+fn raba_missing_from_the_tinyramfs_hooks_is_an_image_with_no_splash() {
+    assert_eq!(advise_tinyramfs(&hooks(&["eudev", "luks"])), TinyramfsAdvice::NotInHooks);
+}
+
+/// The ordering rule tinyramfs will not enforce. A splash that opens a
+/// terminal before the device manager has triggered its uevents is drawing on
+/// a console the kernel may be about to replace.
+#[test]
+fn raba_before_the_device_manager_is_reported() {
+    assert_eq!(advise_tinyramfs(&hooks(&["raba", "eudev"])), TinyramfsAdvice::BeforeDeviceManager);
+    for manager in ["eudev", "mdev", "mdevd", "systemd-udev"] {
+        assert_eq!(
+            advise_tinyramfs(&hooks(&["raba", manager])),
+            TinyramfsAdvice::BeforeDeviceManager,
+            "{manager}"
+        );
+    }
+}
+
+/// The same rule mkinitcpio gets about `encrypt`: cryptsetup prompts on the
+/// console and RABA does not supply that prompt. See `docs/luks.md`.
+#[test]
+fn raba_before_luks_is_reported() {
+    assert_eq!(advise_tinyramfs(&hooks(&["eudev", "raba", "luks"])), TinyramfsAdvice::BeforeLuks);
+}
+
+#[test]
+fn the_suggested_line_puts_raba_after_everything_it_has_to_follow() {
+    assert_eq!(suggested_tinyramfs(&hooks(&["eudev", "luks", "lvm"])), "hooks=eudev,luks,raba,lvm");
+    // Already there, in the wrong place: moved rather than duplicated.
+    assert_eq!(suggested_tinyramfs(&hooks(&["raba", "eudev"])), "hooks=eudev,raba");
+}
+
+/// A monolithic kernel and an unencrypted disk: nothing has to come first, so
+/// the splash goes first and appears as early as the generator allows.
+#[test]
+fn with_nothing_to_follow_raba_goes_first() {
+    assert_eq!(suggested_tinyramfs(&hooks(&["resume"])), "hooks=raba,resume");
+    assert_eq!(suggested_tinyramfs(&[]), "hooks=raba");
+}
+
+/// tinyramfs is found and is deliberately not a [`Generator`]: it can carry
+/// RABA, but it writes the image named on its command line and has no
+/// rebuild-everything mode, so there is no command to put in that enum.
+#[test]
+fn tinyramfs_is_found_without_becoming_a_generator() {
+    let (path, root) = machine("tinyramfs", &["/etc/tinyramfs"]);
+    std::fs::write(path.join("etc/tinyramfs/config"), b"hooks=eudev,raba\n").expect("a config");
+    let found = survey(&root);
+    assert_eq!(found.tinyramfs, Some(hooks(&["eudev", "raba"])));
+    assert!(found.generators.is_empty(), "{:?}", found.generators);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+/// Installed, with nothing in `hooks=`. The distinction matters: `None` is a
+/// machine tinyramfs does not build, and an empty list is one it builds badly.
+#[test]
+fn a_tinyramfs_machine_with_no_hooks_is_not_the_same_as_no_tinyramfs() {
+    let (path, root) = machine("tinyramfs-bare", &["/etc/tinyramfs"]);
+    std::fs::write(path.join("etc/tinyramfs/config"), b"root=UUID=4f0b\n").expect("a config");
+    let found = survey(&root);
+    assert_eq!(found.tinyramfs, Some(Vec::new()));
+    let _ = std::fs::remove_dir_all(path);
+}

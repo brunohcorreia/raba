@@ -65,6 +65,7 @@ impl Host for Fake {
             generators: self.survey.generators.clone(),
             init: self.survey.init,
             mkinitfs: self.survey.mkinitfs,
+            tinyramfs: self.survey.tinyramfs.clone(),
             hooks: self.survey.hooks.clone(),
             images: self.survey.images.clone(),
             unreadable: self.survey.unreadable.clone(),
@@ -127,6 +128,7 @@ impl Machine {
             generators: vec![machine::Generator::Mkinitcpio],
             init: machine::Init::Systemd,
             mkinitfs: false,
+            tinyramfs: None,
             hooks: Some(["base", "encrypt", "raba", "filesystems"].map(str::to_owned).to_vec()),
             images: Vec::new(),
             unreadable: None,
@@ -141,6 +143,15 @@ impl Machine {
         self.0.hooks = None;
         self.0.init = machine::Init::OpenRc;
         self.0.mkinitfs = true;
+        self
+    }
+
+    /// A KISS-shaped machine: tinyramfs, which has hooks and no way for this
+    /// program to rebuild an image without being told which one.
+    fn tinyramfs(mut self, hooks: &[&str]) -> Machine {
+        self.0.generators.clear();
+        self.0.hooks = None;
+        self.0.tinyramfs = Some(hooks.iter().copied().map(str::to_owned).collect());
         self
     }
 
@@ -324,6 +335,20 @@ fn an_alpine_machine_has_no_initramfs_to_rebuild() {
     let mut host = Machine::new().alpine().into_host();
     let answer = permission(&mut host, &here(), &scratch.places(), true, true).expect("an answer");
     assert!(matches!(answer, Permission::NothingToRebuild));
+}
+
+/// tinyramfs: the hook works, and the rebuild is the owner's to run. The
+/// generator writes the image named on its command line and has no
+/// rebuild-everything mode, so `--apply` has nothing it could safely run and
+/// says so rather than inventing a path to overwrite.
+#[test]
+fn a_tinyramfs_machine_has_no_image_this_program_can_name() {
+    let scratch = Scratch::new("tinyramfs").theme("generic").config("[Boot]\nTheme=generic\n");
+    let mut host = Machine::new().tinyramfs(&["eudev", "raba"]).into_host();
+    let answer = permission(&mut host, &here(), &scratch.places(), true, true).expect("an answer");
+    assert!(matches!(answer, Permission::NothingToRebuild));
+    // And nothing was run on the way to that answer.
+    assert!(host.ran().is_empty(), "{:?}", host.ran());
 }
 
 #[test]
