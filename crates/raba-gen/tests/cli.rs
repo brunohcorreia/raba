@@ -588,6 +588,71 @@ fn convert_can_preview_instead_of_writing_too() {
     assert!(!output.stdout.is_empty(), "--preview drew nothing");
 }
 
+#[test]
+fn convert_can_refit_256_colour_art_onto_a_palette_of_its_own() {
+    let scratch = Scratch::new("convert-palette");
+    // An ANSI file using colours from across the xterm cube, so the refit has
+    // real work to do rather than finding everything already in range.
+    let mut art = String::new();
+    for index in (16u16..=231).step_by(7) {
+        art.push_str(&format!("\x1b[38;5;{index}m\x1b[48;5;{}m#", index.saturating_add(3)));
+    }
+    art.push('\n');
+    let input = scratch.write("cube.ans", &art);
+    let out = scratch.path("cube.raba");
+
+    let output = gen(&["convert", utf8(&input), "--palette", "16", "-o", utf8(&out)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("refitted into sixteen"), "{}", stderr(&output));
+
+    let movie = decode(&std::fs::read(&out).expect("reading")).expect("decoding");
+    assert_eq!(movie.palette, raba_core::Palette::Ansi16);
+    assert!(movie.palette_rgb.is_some(), "no palette was stored");
+    for op in &movie.ops {
+        assert!(op.fg < 16, "foreground {} is not a console colour", op.fg);
+        assert!(op.bg < 8, "background {} is past the slots a console can show", op.bg);
+    }
+}
+
+#[test]
+fn refitting_art_that_is_already_sixteen_colour_is_refused_politely() {
+    let scratch = Scratch::new("convert-palette-noop");
+    let input = scratch.write("plain.txt", "hi\n");
+    let out = scratch.path("plain.raba");
+
+    // Not an error: the flag is reasonable to pass to a batch of files, and the
+    // right answer for a sixteen-colour one is to leave its indices meaning the
+    // console's own colours.
+    let output = gen(&["convert", utf8(&input), "--palette", "16", "-o", utf8(&out)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("already sixteen-colour"), "{}", stderr(&output));
+
+    let movie = decode(&std::fs::read(&out).expect("reading")).expect("decoding");
+    assert_eq!(movie.palette_rgb, None, "a palette was invented for art that had one");
+}
+
+#[test]
+fn check_prints_a_palette_a_theme_carries() {
+    let scratch = Scratch::new("check-palette");
+    let mut art = String::new();
+    for index in (16u16..=231).step_by(11) {
+        art.push_str(&format!("\x1b[38;5;{index}m#"));
+    }
+    art.push('\n');
+    let input = scratch.write("cube.ans", &art);
+    let out = scratch.path("cube.raba");
+    let built = gen(&["convert", utf8(&input), "--palette", "16", "-o", utf8(&out)]);
+    assert!(built.status.success(), "{}", stderr(&built));
+
+    let output = gen(&["--check", utf8(&out)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("own palette"), "{printed}");
+    // Both halves, labelled by what the attribute byte allows.
+    assert!(printed.contains("background and foreground"), "{printed}");
+    assert!(printed.contains("foreground only"), "{printed}");
+}
+
 // --- generate -------------------------------------------------------------------
 
 #[test]

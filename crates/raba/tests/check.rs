@@ -367,6 +367,49 @@ fn preview_plays_a_theme_and_says_nothing_when_it_is_drawable() {
 }
 
 #[test]
+fn at_lays_the_preview_out_for_a_console_this_terminal_is_not() {
+    let scratch = Scratch::new("preview-at");
+    theme(&scratch, "thing");
+    let path = scratch.path("themes/thing.raba");
+    let utf8 = path.to_str().expect("utf-8");
+
+    // The renderer addresses rows absolutely, so the last row it writes to is
+    // the height it laid the art out for. That is the observable difference
+    // between one `--at` and another, without a console of either size.
+    let last_row = |size: &str| -> usize {
+        let output = raba(&scratch, &["--preview", utf8, "--at", size, "--loops", "1"]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let drawn = String::from_utf8_lossy(&output.stdout);
+        drawn
+            .split("\x1b[")
+            .filter_map(|part| part.split_once(';'))
+            .filter(|(_, rest)| rest.starts_with("1H"))
+            .filter_map(|(row, _)| row.parse::<usize>().ok())
+            .max()
+            .unwrap_or(0)
+    };
+
+    assert_eq!(last_row("80x25"), 25);
+    assert_eq!(last_row("120x33"), 33);
+    assert_eq!(last_row("240x67"), 67);
+}
+
+#[test]
+fn at_refuses_a_size_that_is_not_one() {
+    let scratch = Scratch::new("preview-at-bad");
+    theme(&scratch, "thing");
+    let path = scratch.path("themes/thing.raba");
+    let utf8 = path.to_str().expect("utf-8");
+    for (bad, expected) in [("240", "<cols>x<lines>"), ("0x67", "no area"), ("ax7", "not a number")]
+    {
+        let output = raba(&scratch, &["--preview", utf8, "--at", bad, "--loops", "1"]);
+        assert!(!output.status.success(), "--at {bad} was accepted");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(said.contains(expected), "--at {bad} said {said:?}");
+    }
+}
+
+#[test]
 fn preview_warns_about_a_glyph_a_console_cannot_draw_and_plays_it_anyway() {
     // A preview runs on a capable terminal with somebody watching: seeing the
     // problem is the point, so this warns rather than refuses. `--check` is

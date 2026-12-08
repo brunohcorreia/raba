@@ -7,7 +7,7 @@
 mod ansi;
 pub mod place;
 
-pub use ansi::{to_ansi, to_ansi_into};
+pub use ansi::{palette_into, to_ansi, to_ansi_into, PALETTE_RESET};
 pub use place::{
     all_shading, best_fit, crops, fit, intensity, resample, resamples, scaled_size, Placement, RAMP,
 };

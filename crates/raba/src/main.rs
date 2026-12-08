@@ -18,7 +18,7 @@ use raba::config;
 use raba::report::report;
 use raba_core::format::limits;
 use raba_core::glyph::{audit, Safety};
-use raba_core::surface::Surface;
+use raba_core::surface::{Size, Surface};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -38,6 +38,7 @@ without rebuilding an initramfs.
 preview:
     --preview <file>       play a .raba on this terminal
     --loops <n>            how many times to play it; 0 is forever (default 3)
+    --at <cols>x<lines>    lay it out for a console that size, not this one
 
 boot:
     --theme <file>         the animation to loop while the system boots
@@ -77,6 +78,8 @@ fn main() -> ExitCode {
 #[derive(Default)]
 struct Options {
     preview: Option<String>,
+    /// `--at`: the console size to lay the art out for, instead of this terminal's.
+    at: Option<Size>,
     loops: Option<u32>,
     check: bool,
     places: Places,
@@ -150,6 +153,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             }
             "--check" => options.check = true,
             "--preview" => options.preview = Some(value!("--preview", "a file").to_owned()),
+            "--at" => options.at = Some(size(value!("--at", "<cols>x<lines>"))?),
             "--loops" => {
                 let value = value!("--loops", "a number");
                 let count =
@@ -200,7 +204,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         return Err("--preview and --check are different questions".to_owned());
     }
     if let Some(file) = options.preview.as_deref() {
-        preview(file, options.loops.unwrap_or(3))?;
+        preview(file, options.loops.unwrap_or(3), options.at)?;
         return Ok(ExitCode::SUCCESS);
     }
     let startup = startup(&options);
@@ -353,7 +357,53 @@ fn complain(startup: &config::Startup) {
     }
 }
 
-fn preview(path: &str, loops: u32) -> Result<(), String> {
+/// `--at` as `<columns>x<lines>`.
+///
+/// Not two flags, because the two numbers are one answer: a console is a shape,
+/// and `--columns 240` on its own is a question nobody is asking.
+fn size(value: &str) -> Result<Size, String> {
+    let (columns, lines) = value
+        .split_once(['x', 'X'])
+        .ok_or_else(|| format!("--at: {value} is not <cols>x<lines>"))?;
+    let parse = |what: &str, text: &str| -> Result<u16, String> {
+        text.trim()
+            .parse::<u16>()
+            .map_err(|_| format!("--at: {what} {text} is not a number from 1 to 65535"))
+    };
+    let size = Size { columns: parse("width", columns)?, lines: parse("height", lines)? };
+    if size.columns == 0 || size.lines == 0 {
+        return Err(format!("--at: {value} has no area"));
+    }
+    Ok(size)
+}
+
+/// A surface that answers one question differently.
+///
+/// Laying art out for a console this terminal is not is the whole point of
+/// `--at`: a theme authored at 240x67 has to be looked at on the 80x25 that a
+/// serial console gives it, and nobody has a serial console in front of them
+/// while they are drawing. Everything but the size is the real terminal, so
+/// what reaches the screen is what the renderer actually produced.
+struct Laid<S> {
+    inner: S,
+    size: Size,
+}
+
+impl<S: Surface> Surface for Laid<S> {
+    fn size(&self) -> Size {
+        self.size
+    }
+
+    fn present(&mut self, frame: &[u8]) -> std::io::Result<()> {
+        self.inner.present(frame)
+    }
+
+    fn restore(&mut self) -> std::io::Result<()> {
+        self.inner.restore()
+    }
+}
+
+fn preview(path: &str, loops: u32, at: Option<Size>) -> Result<(), String> {
     let bytes = read_bounded(path)?;
     let movie = raba_core::decode(&bytes).map_err(|e| format!("{path}: {e}"))?;
 
@@ -367,17 +417,39 @@ fn preview(path: &str, loops: u32) -> Result<(), String> {
         eprintln!("raba: {:?} ({} cells) {level}; see docs/glyphs.md", finding.ch, finding.count);
     }
 
-    let mut surface = raba_term::StdoutSurface::new();
-    let size = surface.size();
+    let inner = raba_term::StdoutSurface::new();
+    let terminal = inner.size();
+    let size = at.unwrap_or(terminal);
     if movie.columns > size.columns || movie.lines > size.lines {
         eprintln!(
-            "raba: the theme is {}x{} and this terminal looks {}x{}; it will be clipped",
+            "raba: the theme is {}x{} and the layout is {}x{}; it will be scaled or clipped",
             movie.columns, movie.lines, size.columns, size.lines
         );
     }
+    // Two different complaints. The one above is about the art against the
+    // console it is being laid out for, which is what `--at` asks about. This
+    // one is about that console against the terminal doing the showing: the
+    // renderer emits absolute cursor moves, and a terminal clamps the ones past
+    // its last row, so a layout wider or taller than this window is drawn
+    // correctly and then displayed wrongly. Saying so is the difference between
+    // a reader blaming the art and a reader resizing the window.
+    if at.is_some() && (size.columns > terminal.columns || size.lines > terminal.lines) {
+        eprintln!(
+            "raba: laying out for {}x{} but this terminal looks {}x{}; what you see is folded, \
+             not what a {}x{} console would show (use a smaller font or a bigger window)",
+            size.columns, size.lines, terminal.columns, terminal.lines, size.columns, size.lines
+        );
+    }
 
+    let mut surface = Laid { inner, size };
     let _ = raba_term::clear(&mut surface);
+    // Whether the console's palette was changed, and so whether it is owed a
+    // reset. Not a question the surface can answer afterwards.
+    let recoloured = raba_term::palette(&mut surface, &movie).unwrap_or(false);
     let result = raba_term::play(&mut surface, &movie, loops);
+    if recoloured {
+        let _ = raba_term::reset_palette(&mut surface);
+    }
     let _ = surface.restore();
     result.map_err(|e| format!("writing to the terminal: {e}"))
 }

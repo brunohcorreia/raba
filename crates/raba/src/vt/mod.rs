@@ -46,6 +46,7 @@ mod screen;
 
 pub use screen::{Console, Kernel, Screen};
 
+use raba_core::format::Movie;
 use raba_core::surface::{Size, Surface};
 use std::fmt;
 use std::fs::{File, OpenOptions};
@@ -207,9 +208,40 @@ pub struct Vt {
     /// pointed where we wanted it, or we were not allowed to change it.
     kmsg: Option<u8>,
     restored: bool,
+    /// Whether this terminal's colour palette was replaced with a theme's.
+    ///
+    /// Tracked on the terminal rather than beside the player because the reset
+    /// has to happen on *every* way out, including the ones that skip the player
+    /// entirely -- a panic, a signal, a give-up. A console left on a theme's
+    /// sixteen colours after the boot is the splash having broken something, and
+    /// the user has no obvious way to connect it back to RABA.
+    recoloured: bool,
 }
 
 impl Vt {
+    /// Load a theme's own sixteen colours onto this terminal.
+    ///
+    /// Does nothing for a movie that carries none, which is every theme built
+    /// before the field was honoured. Returns whether the console now differs
+    /// from how it was found -- the caller does not need it, because
+    /// [`Vt::restore`] already knows, and that is the point: the two halves of
+    /// this cannot be separated by a code path that forgets one.
+    pub fn recolour(&mut self, movie: &Movie) -> bool {
+        if movie.palette_rgb.is_none() {
+            return false;
+        }
+        match raba_term::palette(self, movie) {
+            Ok(changed) => {
+                self.recoloured |= changed;
+                changed
+            }
+            // A console that would not take the palette draws in its own
+            // sixteen, which is what every theme before this did. Not worth
+            // ending a boot over, and not worth a reset it is not owed.
+            Err(_) => false,
+        }
+    }
+
     /// Take a free terminal and switch the display to it.
     ///
     /// # Errors
@@ -273,7 +305,8 @@ impl Vt {
         let aside = if number == previous { 0 } else { previous };
         let kmsg = move_kernel_messages(&control, aside);
 
-        let mut vt = Vt { control, terminal, number, previous, kmsg, restored: false };
+        let mut vt =
+            Vt { control, terminal, number, previous, kmsg, restored: false, recoloured: false };
 
         // From here on a failure has to undo what has already been done, which is
         // what `restore` is for. It is why the struct is built before the switch.
@@ -323,8 +356,15 @@ impl Vt {
             .filter(|current| u16::from(*current) == previous)
             .map(|_| 0u8);
 
-        let mut vt =
-            Vt { control, terminal: file, number: terminal, previous, kmsg, restored: false };
+        let mut vt = Vt {
+            control,
+            terminal: file,
+            number: terminal,
+            previous,
+            kmsg,
+            restored: false,
+            recoloured: false,
+        };
 
         // Usually a no-op: the display is already here, which is why the screen
         // still shows the last frame. It is asked for anyway, because "usually"
@@ -508,6 +548,11 @@ impl Surface for Vt {
         // Attributes first, while the terminal is still ours and still displayed:
         // reset colours, and show the cursor in case it was hidden.
         let _ = self.terminal.write_all(b"\x1b[0m\x1b[?25h");
+        // And the palette, if a theme replaced it. Only then: `ESC ] R` restores
+        // the console's defaults, which would discard a palette its owner set.
+        if self.recoloured {
+            let _ = self.terminal.write_all(raba_core::render::PALETTE_RESET);
+        }
         let _ = self.terminal.flush();
 
         note(ioctl::activate(&self.control, self.previous));

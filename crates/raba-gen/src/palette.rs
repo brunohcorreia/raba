@@ -78,7 +78,7 @@ pub fn nearest_console_colour(rgb: (u8, u8, u8)) -> u8 {
     let mut best = 0u8;
     let mut best_distance = u64::MAX;
     for (index, candidate) in CONSOLE_PALETTE.iter().enumerate() {
-        let distance = redmean(rgb, *candidate);
+        let distance = self::distance(rgb, *candidate);
         if distance < best_distance {
             best_distance = distance;
             best = u8::try_from(index).unwrap_or(0);
@@ -87,6 +87,11 @@ pub fn nearest_console_colour(rgb: (u8, u8, u8)) -> u8 {
     best
 }
 
+/// How far apart two colours look, by the redmean approximation.
+///
+/// Not a distance in any unit: only comparisons between two results mean
+/// anything, and the scale is chosen to keep the arithmetic in integers.
+///
 /// The weights are `2 + mean/256`, `4` and `2 + (255 - mean)/256`, scaled by 256 so
 /// the whole thing stays in integers.
 ///
@@ -94,7 +99,8 @@ pub fn nearest_console_colour(rgb: (u8, u8, u8)) -> u8 {
 /// `mean / 256` in integer arithmetic is always zero and the formula silently
 /// collapses to a fixed `(2, 4, 2)` weighting that is not redmean at all. It still
 /// produces plausible-looking answers, which is what makes it worth a comment.
-fn redmean(a: (u8, u8, u8), b: (u8, u8, u8)) -> u64 {
+#[must_use]
+pub fn distance(a: (u8, u8, u8), b: (u8, u8, u8)) -> u64 {
     let mean = (u64::from(a.0).saturating_add(u64::from(b.0))).checked_div(2).unwrap_or(0);
     let square = |x: u8, y: u8| {
         let diff = i64::from(x).saturating_sub(i64::from(y));

@@ -9,6 +9,26 @@ control protocol have version numbers of their own — see
 
 ### Added
 
+- **A theme can bring its own sixteen colours.** The `.raba` format has carried a
+  palette field since version 2 without honouring it. `raba-gen convert
+  --palette 16` now fills it, choosing sixteen colours from the art by median cut,
+  and `raba(8)` loads them with `ESC ] P` before the first frame and restores the
+  console's own with `ESC ] R` on every path that gives the terminal back. This
+  changes which sixteen colours a theme draws in, not how many: a background still
+  reaches only the first eight, so the chosen colours are ordered with the art's
+  backgrounds in the low slots. Art that already fits in sixteen is reproduced
+  exactly; a 113-colour animation measured 2.3 times closer to its original colours
+  than the same art fitted to the console's defaults. Closes
+  [issue #7](https://github.com/brunohcorreia/raba/issues/7).
+- **`raba --preview --at <cols>x<lines>`** lays a theme out for a console of that
+  size instead of the terminal doing the showing, so art authored for 240x67 can be
+  checked at the 80x25 `raba(8)` falls back to. It warns separately about art that
+  will not fit the layout and a layout that will not fit the window, which are
+  different problems with different fixes.
+- **`raba-gen --check` prints a theme's palette** when it carries one, in the two
+  groups the attribute byte creates: the eight slots a background can reach, and
+  the eight that are foreground-only.
+
 - **The splash leaves the screen on init systems that are not systemd.**
   `raba-quit.service` had no counterpart, so everywhere else the splash revealed the
   console on `Boot.Timeout` and then stayed resident for the rest of the uptime,

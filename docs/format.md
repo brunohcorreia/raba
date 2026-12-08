@@ -208,21 +208,23 @@ between raster import being affordable and not.
 
 Sixteen RGB triples a theme wants the console to use, behind flags bit 1.
 
-**The section exists; the feature does not.** The bytes are written, read and
-validated, and nothing produces them: no recipe key sets a palette, and no
-renderer emits the escape that would apply one. A `.raba` built today always has
-the flag clear. Making it work is
-[issue #7](https://github.com/brunohcorreia/raba/issues/7), and it is in the
-format ahead of its use so that implementing it needs no version 3.
+A console lets a program redefine its palette for one virtual terminal with
+`ESC ] P n rrggbb` (`console_codes(4)`), so a theme gets *its own* sixteen
+colours rather than more of them. Keeping them in the file means they travel into
+an initramfs with the art — no second file for a hook to copy, and no way for the
+two to disagree — and the boot binary parses nothing, because the escape is
+already hexadecimal and these are already bytes.
 
-What it is for: a console lets a program redefine its palette for one virtual
-terminal with `ESC ] P n rrggbb` (`console_codes(4)`), so a theme would get *its
-own* sixteen colours rather than more of them. Keeping them in the file means they
-travel into an initramfs with the art — no second file for a hook to copy, and no
-way for the two to disagree — and the boot binary would parse nothing, because the
-escape is already hexadecimal and these are already bytes. A recipe would write
-them in hex (`#1e1e2e`) and `raba-gen` would convert at build time, which is what
-keeps a float parser away from the boot path.
+**The sixteen are ordered, and the order is load-bearing.** A background reaches
+only the first eight slots, so slots 0-7 are the colours the art uses behind
+glyphs and 8-15 are foreground-only. A decoder must not reorder them.
+
+`raba-gen convert --palette 16` sets the flag and writes the section, choosing
+the sixteen from the art. Nothing else does: no recipe key sets a palette, so a
+`.raba` built from a recipe always has the flag clear and means the console's own
+sixteen. That asymmetry is deliberate — a recipe that says `color = 1` means the
+console's red, and a recipe is written against the table in
+[docs/colours.md](colours.md).
 
 ### scaling
 

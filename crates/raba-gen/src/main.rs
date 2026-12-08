@@ -40,7 +40,9 @@ options:
     --columns N --lines N  canvas for generate (default 80x25)
     --frames N --delay MS  length and frame time for generate
     --seed N               generator seed; the same seed gives the same file
-    --palette 16|256       colour depth for generate (default 16)
+    --palette 16|256       colour depth for generate (default 16);
+                           on convert, 16 refits 256-colour art onto sixteen
+                           colours chosen for it and stored in the file
     --allow-unsafe-glyphs  downgrade the glyph check from an error to a warning
     --version              print the version and the format version
     --help                 print this
@@ -384,6 +386,7 @@ fn convert_command(args: &[String]) -> Result<(), String> {
     let mut format: Option<Format> = None;
     let mut columns = raba_gen::ansi::DEFAULT_COLUMNS;
     let (mut fg, mut bg) = (7u8, 0u8);
+    let mut refit = false;
     let mut index = 0;
 
     while let Some(arg) = args.get(index) {
@@ -400,6 +403,15 @@ fn convert_command(args: &[String]) -> Result<(), String> {
                 also_dur.version = number;
             }
             "--allow-unsafe-glyphs" => allow_unsafe = true,
+            "--palette" => {
+                let value = args.get(index).ok_or("--palette needs 16 or 256")?;
+                index = index.saturating_add(1);
+                match value.as_str() {
+                    "16" => refit = true,
+                    "256" => refit = false,
+                    other => return Err(format!("--palette {other:?}; use 16 or 256")),
+                }
+            }
             "--format" => {
                 let value = args.get(index).ok_or("--format needs dur, ansi or text")?;
                 index = index.saturating_add(1);
@@ -477,6 +489,20 @@ fn convert_command(args: &[String]) -> Result<(), String> {
         ));
     }
 
+    let mut imported = imported;
+    if refit {
+        if let Some(distinct) = raba_gen::quantise::to_sixteen(&mut imported.movie) {
+            eprintln!(
+                "raba-gen: {input}: {distinct} colours refitted into sixteen chosen for \
+                 the art and stored in the file; a console loads them with ESC ] P"
+            );
+        } else {
+            eprintln!(
+                "raba-gen: {input}: --palette 16 ignored; the art is already sixteen-colour \
+                 and its indices mean the console's own palette"
+            );
+        }
+    }
     let movie = &imported.movie;
 
     // Warned here, where the canvas can still be changed, rather than at boot
@@ -697,6 +723,32 @@ fn check_command(args: &[String]) -> Result<(), String> {
             raba_core::Palette::Xterm256 => "256 colours",
         }
     );
+
+    // The palette, when the theme brings its own. Worth printing in full rather
+    // than as a count: these sixteen are what the console will be showing, and
+    // the only way to check one against the art is to read it.
+    if let Some(palette) = movie.palette_rgb.as_ref() {
+        let colours: Vec<String> = palette
+            .iter()
+            .map(|rgb| {
+                let [red, green, blue] = *rgb;
+                format!("{red:02X}{green:02X}{blue:02X}")
+            })
+            .collect();
+        println!("{path}: own palette, loaded with ESC ] P:");
+        // Eight to a line, because the first eight are the slots a background
+        // can reach and the second eight are foreground-only. The break is the
+        // rule, not formatting.
+        for (half, label) in [(0usize, "background and foreground"), (8, "foreground only")] {
+            let slots: Vec<&String> = colours.iter().skip(half).take(8).collect();
+            let shown: Vec<String> = slots
+                .iter()
+                .enumerate()
+                .map(|(offset, hex)| format!("{:X}={hex}", half.saturating_add(offset)))
+                .collect();
+            println!("  {} ({label})", shown.join(" "));
+        }
+    }
 
     let unsafe_glyphs = report_glyphs(&movie);
     if unsafe_glyphs > 0 && !allow_unsafe {

@@ -95,6 +95,19 @@ raba-gen build mytheme.toml               # writes mytheme.raba beside it
 terminal you are sitting at, using the same renderer the boot splash uses, so
 what you see is what the console will draw.
 
+One thing it cannot show you is a console of a different size. Your terminal is
+one shape; the machines a theme boots on are many, and `raba(8)` falls back to
+80x25 when it cannot read the real size. `raba --preview --at <cols>x<lines>`
+lays the art out for a console that size instead:
+
+```sh
+raba --preview mytheme.raba --at 80x25      # the fallback, the smallest case
+raba --preview mytheme.raba --at 240x67     # 1920x1080 at an 8x16 font
+```
+
+A layout larger than your window is still drawn correctly and then folded by the
+terminal, which says so — use a smaller font to see it whole.
+
 ## Where the art comes from
 
 **Write it inline**, as above, for anything small.

@@ -45,9 +45,10 @@ Indices 0–7 are the ones usable as a background. The table is
 `CONSOLE_PALETTE` in `crates/raba-gen/src/palette.rs`, and it is what 256-colour
 art is fitted against.
 
-## What a theme can choose, and what it cannot
+## What a recipe chooses
 
-A theme chooses **indices**. It does not choose what those indices look like.
+A recipe chooses **indices**. Which colour an index stands for is set once for
+the whole file, not per element -- see the next section.
 
 ```toml
 [logo]
@@ -64,11 +65,44 @@ nine colours plus its default, each one of the sixteen. Every character in the
 art has its own foreground and background; there is no per-theme or per-frame
 restriction beyond the sixteen and the eight.
 
-What a theme **cannot** do today is change what index 4 looks like. The console
-supports it — `console_codes(4)` defines `ESC ] P n rrggbb`, which rewrites one
-palette entry for one virtual terminal — and doing it per theme is
-[issue #7](https://github.com/brunohcorreia/raba/issues/7). Until that exists,
-the sixteen RGB values above are what a user sees, whatever the theme says.
+No recipe key sets a palette. A recipe builds art for the console's own
+colours; replacing them is a property of imported art, below.
+
+## A theme's own sixteen
+
+The sixteen RGB values above are the console's defaults. A `.raba` file may
+replace them: `console_codes(4)` defines `ESC ] P n rrggbb`, which rewrites one palette
+entry for one virtual terminal, and a `.raba` file can carry sixteen such
+triples.
+
+This changes **which** sixteen colours, not how many. The art still draws in
+sixteen indices, and a background still reaches only the first eight, because
+the attribute byte is unchanged. What it buys is the difference between a
+picture of a fire rendered in the console's single orange and one rendered in
+sixteen oranges chosen for it.
+
+Build such a theme with `raba-gen convert --palette 16` on 256-colour art:
+
+```
+$ raba-gen convert blackhole.dur --palette 16 -o blackhole.raba
+raba-gen: blackhole.dur: 113 colours refitted into sixteen chosen for the art
+```
+
+The sixteen are ordered, and the order is the eight-background rule: the
+backgrounds the art uses come first, in the slots a background can reach, and
+the rest of the slots go to colours that only ever appear in front. `raba-gen
+--check` prints them in those two groups.
+
+`raba(8)` sends the palette before the first frame, sends it again if the
+console is replaced mid-boot (fbcon arriving brings its own), and sends
+`ESC ] R` on every path that gives the terminal back. A theme that carries no
+palette leaves the console's alone — `ESC ] R` is never sent on its behalf,
+because it would discard a palette the user set.
+
+Art that already fits in sixteen colours is reproduced exactly. Art that does
+not is fitted, and how well depends on the art: a 113-colour animation measured
+2.3 times closer to its original colours than the same art fitted to the
+console's defaults.
 
 ## 256 colours
 
@@ -77,10 +111,16 @@ sixteen, `1` for xterm-256. Both are real; only one of them is for booting.
 
 256-colour art is accepted at authoring time because that is what Durdraw and
 ANSI art tools produce, and refusing it would mean refusing most of the art that
-exists. `raba-gen` fits it to sixteen when building a theme, choosing the nearest
-colour in the console's palette rather than xterm's, and reports every index it
-moved. `palette = 256` survives into a file only for `raba --preview` in a
-terminal that can show it.
+exists. There are two ways down to sixteen, and they differ in what the result
+looks like:
+
+| command | what it does to the colours |
+|---|---|
+| `raba-gen build` from a recipe | Fits each colour to the nearest of the console's own sixteen, and reports every index it moved. No palette is stored. |
+| `raba-gen convert --palette 16` | Chooses sixteen colours for the art and stores them, so the console shows those. See [A theme's own sixteen](#a-themes-own-sixteen). |
+
+`palette = 256` survives into a file only for `raba --preview` in a terminal
+that can show it.
 
 The practical rule: if the file is going into an initramfs, it is sixteen
 colours by the time it gets there.

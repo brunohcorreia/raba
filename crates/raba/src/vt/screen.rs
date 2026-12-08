@@ -35,6 +35,7 @@
 //! brings the guest's profile back out over the serial console.
 
 use super::{Displaced, Error, Vt};
+use raba_core::format::Movie;
 use raba_core::surface::Surface;
 use std::io;
 
@@ -63,9 +64,27 @@ pub trait Screen: Surface {
 
     /// Let go without putting anything back. See [`Vt::forget`].
     fn forget(&mut self);
+
+    /// Load a theme's own sixteen colours onto this terminal. See
+    /// [`Vt::recolour`].
+    ///
+    /// The default sends the escape and nothing else, which is all a surface
+    /// backed by a buffer can do. [`Vt`] overrides it to also remember that the
+    /// console is owed `ESC ] R`, because only a real terminal can be left
+    /// wrong.
+    fn recolour(&mut self, movie: &Movie) -> bool
+    where
+        Self: Sized,
+    {
+        raba_term::palette(self, movie).unwrap_or(false)
+    }
 }
 
 impl Screen for Vt {
+    fn recolour(&mut self, movie: &Movie) -> bool {
+        Vt::recolour(self, movie)
+    }
+
     fn number(&self) -> u16 {
         Vt::number(self)
     }

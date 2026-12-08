@@ -33,7 +33,7 @@ raba-gen - build and convert .raba animations
 
 *--check* _file.raba_
 
-*raba-gen* convert _input_ [*-o* _out.raba_] [*--preview*]
+*raba-gen* convert _input_ [*-o* _out.raba_] [*--palette* _16_] [*--preview*]
 
 *raba-gen* generate _animation_ [*-o* _out.raba_] [*--preview*]
 
@@ -138,6 +138,23 @@ whatever it likes while *raba*(8) depends on nothing.
 *--fg* _n_, *--bg* _n_
 	Colours for imported plain text. Default *7* on *0*, the console's own.
 
+*--palette* _16_
+	Refit 256-colour art onto sixteen colours chosen from the art itself, and store
+	them in the file. A console loads them with *ESC ] P* (*console_codes*(4)), so
+	the art is drawn in its own colours rather than the console's defaults.
+
+	This changes *which* sixteen, not how many. A background still reaches only the
+	first eight slots, so the chosen colours are ordered: the backgrounds the art
+	uses go in the low slots, and the rest are foreground-only. *--check* prints
+	them in those two groups.
+
+	Art already within sixteen colours is reproduced exactly. Sixteen-colour input
+	is left alone, because its indices mean the console's own palette and an author
+	who wrote *color = 1* meant the console's red.
+
+	*--palette* _256_ is the default and keeps the art as it was, which is for
+	*raba --preview* in a terminal rather than for booting.
+
 *--allow-unsafe-glyphs*
 	Downgrade the glyph check from an error to a warning. The resulting theme may
 	display incorrectly on a real console. Intended for themes targeting a terminal
@@ -180,6 +197,7 @@ enlarges the first frame, which is the only one stored in full.
 raba-gen build themes/arch.toml -o arch.raba
 raba-gen build themes/arch.toml --preview
 raba-gen convert art.dur -o art.raba
+raba-gen convert art.dur --palette 16 -o art.raba
 raba-gen convert art.ans -o art.raba
 raba-gen convert banner.txt -o banner.raba --fg 10
 raba-gen build themes/arch.toml --also-dur /etc/ly/arch.dur

@@ -198,3 +198,31 @@ fn park(out: &mut Vec<u8>, screen: Size) {
 pub fn clear<S: Surface>(surface: &mut S) -> io::Result<()> {
     surface.present(b"\x1b[2J\x1b[H")
 }
+
+/// Load the movie's own sixteen colours into the console, if it carries any.
+///
+/// `Ok(true)` means the console's palette was changed and [`reset_palette`] owes it
+/// a reset. The boolean is the whole interface: a caller that drops it leaves a
+/// recoloured console behind after the boot, which is the failure this feature can
+/// cause and the reason it is not done inside [`play`].
+///
+/// Sent once, before the first frame, and not per frame: the palette is console
+/// state, and resending it sixteen sequences at a time at the frame rate would put
+/// a hundred and twenty bytes of escape in front of every draw for no change.
+pub fn palette<S: Surface>(surface: &mut S, movie: &Movie) -> io::Result<bool> {
+    let Some(palette) = movie.palette_rgb.as_ref() else { return Ok(false) };
+    let mut out = Vec::new();
+    raba_core::render::palette_into(&mut out, palette);
+    surface.present(&out)?;
+    Ok(true)
+}
+
+/// Put the console's own palette back.
+///
+/// Only after [`palette`] returned `Ok(true)`. See [`PALETTE_RESET`] on why this is
+/// not something to send unconditionally.
+///
+/// [`PALETTE_RESET`]: raba_core::render::PALETTE_RESET
+pub fn reset_palette<S: Surface>(surface: &mut S) -> io::Result<()> {
+    surface.present(raba_core::render::PALETTE_RESET)
+}

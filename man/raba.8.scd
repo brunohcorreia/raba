@@ -30,6 +30,14 @@ not need a GPU driver, and does not require DRM modules in the initramfs.
 	terminal, does not require root, and changes no system state. This is the
 	intended way to work on art.
 
+*--at* _cols_x_lines_
+	Lay the preview out for a console of that size instead of the terminal showing
+	it. Art authored at 240x67 can be checked at the 80x25 *raba* falls back to when
+	it cannot read the real size, without finding a console that size.
+
+	Only with *--preview*. A layout larger than the terminal is still drawn
+	correctly and then folded by the terminal, which says so.
+
 *--theme* _file.raba_
 	Loop _file.raba_ on a virtual terminal until something says to stop. This is
 	the boot mode.

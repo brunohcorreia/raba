@@ -547,6 +547,11 @@ impl<'a, C: Console> Session<'a, C> {
             // this process has just been given is already blank.
             if replaced {
                 let _ = raba_term::clear(vt);
+                // The console that replaced the old one is a different console:
+                // fbcon arriving brings its own palette, so a theme's sixteen
+                // colours have to be loaded onto it again. Cheap, and only on a
+                // size change, which happens once or twice in a boot.
+                vt.recolour(movie);
             }
             // Infallible by design: a console past the cell bound is clamped
             // rather than refused, so there is no size to give up on. See
@@ -573,6 +578,9 @@ impl<'a, C: Console> Session<'a, C> {
                 player.seek(movie, state.frame);
             }
             self.player = Some(player);
+            // Before the first frame, so that frame is drawn in the theme's own
+            // colours rather than flashing the console's and then correcting.
+            vt.recolour(movie);
         }
         let Some(player) = self.player.as_mut() else {
             return Some(self.give_up("there is no player, one line after making one"));

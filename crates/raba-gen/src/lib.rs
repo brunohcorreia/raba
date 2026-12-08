@@ -21,5 +21,6 @@ pub mod import;
 pub mod layout;
 pub mod logos;
 pub mod palette;
+pub mod quantise;
 pub mod recipe;
 pub mod text;

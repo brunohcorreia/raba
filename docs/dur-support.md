@@ -63,8 +63,13 @@ xterm-256color palette:
 In `colorFormat` `"16"` the same colours are indexed from **1** rather than 0.
 
 Whether a 256-colour theme actually displays in 256 colours depends on the console.
-Most Linux virtual consoles are limited to 16. Design for 16 and treat anything beyond
-as a bonus.
+Most Linux virtual consoles are limited to 16.
+
+For art drawn in 256 colours — which is most of what Durdraw and video converters
+produce — `raba-gen convert --palette 16` chooses sixteen colours from the art and
+stores them in the file, so the console shows those rather than its own defaults.
+Art already within sixteen colours is reproduced exactly. See
+[docs/colours.md](colours.md).
 
 ## Glyphs
 

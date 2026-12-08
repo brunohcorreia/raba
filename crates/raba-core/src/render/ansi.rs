@@ -216,3 +216,91 @@ fn push_decimal(out: &mut Vec<u8>, value: u16) {
         }
     }
 }
+
+/// `ESC ] R` — give the console its own palette back.
+///
+/// Sent by whoever sent [`palette_into`], and by nobody else. Resetting a palette
+/// this process did not set would throw away a palette its owner did: a console
+/// carries one per virtual terminal, and somebody may have put theirs there.
+pub const PALETTE_RESET: &[u8] = b"\x1b]R";
+
+/// `ESC ] P nrrggbb` for each of a movie's sixteen colours.
+///
+/// Sixteen separate sequences rather than one, because that is the only form
+/// `console_codes(4)` defines: `n` is a single hex digit naming the slot and
+/// `rrggbb` is six more. The console has no "load a whole palette" command.
+///
+/// This changes what the sixteen indices in [`crate::render::Cell`] mean; it does
+/// not add a seventeenth colour. A theme still draws in sixteen, and a background
+/// still reaches only the first eight, because the attribute byte is what it is.
+/// What it buys is *which* sixteen — the difference between a console's default
+/// `0,0,170` blue and the one the art was drawn in.
+///
+/// Uppercase hex: `ESC ] P` is a Linux private sequence and the kernel's parser
+/// accepts both cases, but every example in `console_codes(4)` is uppercase and a
+/// theme file is read by people.
+pub fn palette_into(out: &mut Vec<u8>, palette: &[[u8; 3]; 16]) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    // `& 0x0f` makes this always in range; `get` says so to the compiler.
+    let digit = |value: u8| HEX.get(usize::from(value & 0x0f)).copied().unwrap_or(b'0');
+    for (slot, rgb) in palette.iter().enumerate() {
+        out.extend_from_slice(b"\x1b]P");
+        // The slot is one digit: there are sixteen and `enumerate` cannot pass 15.
+        out.push(digit(u8::try_from(slot).unwrap_or(0)));
+        for channel in rgb {
+            out.push(digit(channel >> 4));
+            out.push(digit(*channel));
+        }
+    }
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::{palette_into, PALETTE_RESET};
+
+    /// The shape `console_codes(4)` defines, byte for byte.
+    #[test]
+    fn writes_one_sequence_per_slot() {
+        let mut palette = [[0u8; 3]; 16];
+        palette[0] = [0x00, 0x00, 0x00];
+        palette[1] = [0xff, 0x00, 0x00];
+        palette[10] = [0x12, 0xab, 0xcd];
+        palette[15] = [0xff, 0xff, 0xff];
+        let mut out = Vec::new();
+        palette_into(&mut out, &palette);
+
+        // Sixteen sequences of exactly ten bytes: ESC ] P, one slot digit, six hex.
+        assert_eq!(out.len(), 16 * 10);
+        let slot = |n: usize| out.chunks_exact(10).nth(n).unwrap_or_default().to_vec();
+        assert_eq!(slot(0), b"\x1b]P0000000");
+        assert_eq!(slot(1), b"\x1b]P1FF0000");
+        // Slot ten is the digit `A`, not the character `1` followed by `0`: a
+        // two-character slot would make the console read the first hex pair as
+        // part of the index and shift every channel by one.
+        assert_eq!(slot(10), b"\x1b]PA12ABCD");
+        assert_eq!(slot(15), b"\x1b]PFFFFFFF");
+    }
+
+    /// Every byte is one the console's parser accepts.
+    #[test]
+    fn emits_only_uppercase_hex() {
+        let palette = [[0xde, 0xad, 0xbe]; 16];
+        let mut out = Vec::new();
+        palette_into(&mut out, &palette);
+        for chunk in out.chunks_exact(10) {
+            let (prefix, hex) = chunk.split_at(3);
+            assert_eq!(prefix, b"\x1b]P");
+            for byte in hex {
+                assert!(byte.is_ascii_hexdigit(), "{byte:#x} is not a hex digit");
+                assert!(!byte.is_ascii_lowercase(), "{byte:#x} is lowercase");
+            }
+        }
+    }
+
+    /// The reset is the three bytes the kernel looks for and nothing more. A
+    /// trailing newline or a `;` here would be printed on the console.
+    #[test]
+    fn reset_is_bare() {
+        assert_eq!(PALETTE_RESET, b"\x1b]R");
+    }
+}
