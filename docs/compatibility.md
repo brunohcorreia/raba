@@ -74,6 +74,19 @@ put both in. The upgrade hazard is the image as a whole going stale, which
 
 ---
 
+## Architectures and toolchains
+
+**8. The package declares only architectures that have booted.**
+Nothing in RABA is x86-specific: the VT ioctls, the console palette and the
+framebuffer handover are architecture-independent kernel interfaces, and the
+binary is ordinary portable Rust. But an entry in a package's architecture list
+is a claim that the thing runs there, and the only architecture any test tier
+has ever started is `x86_64`. `packaging/aur/raba/PKGBUILD` therefore names that
+one. An architecture is added to it when a tier boots on it, not when the code
+is believed to be portable.
+
+---
+
 ## What is explicitly not a promise
 
 The art. Logos change because distributions change them, and a theme is rebuilt

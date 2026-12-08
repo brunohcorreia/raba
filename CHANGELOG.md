@@ -40,6 +40,12 @@ control protocol have version numbers of their own — see
 
 ### Changed
 
+- **The AUR package declares `x86_64` only.** It also claimed `aarch64`, which no
+  test tier has ever started. Nothing in RABA is x86-specific and the claim may
+  well be true; it is removed because it was never checked, and
+  [docs/compatibility.md](docs/compatibility.md) now says what an architecture has
+  to do to be listed.
+
 - **`Boot.Tty=auto` takes the highest free terminal rather than the lowest.**
   `VT_OPENQRY` reports a terminal that is free when it is called and reserves nothing,
   so a splash that starts before the gettys do is handed a terminal `inittab` is about

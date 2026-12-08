@@ -10,7 +10,12 @@ pkgbase=raba
 pkgname=('raba' 'raba-themes' 'raba-gen')
 pkgver=0.1.0
 pkgrel=1
-arch=('x86_64' 'aarch64')
+# x86_64 only, because that is the only architecture RABA has been booted on.
+# Nothing in the source is x86-specific — the VT ioctls and the console are
+# architecture-independent kernel interfaces — but an `arch` entry is a claim
+# that the package works there, and a claim nobody has tested is not one this
+# recipe makes. See docs/compatibility.md.
+arch=('x86_64')
 url="https://github.com/brunohcorreia/raba"
 license=('GPL-3.0-or-later')
 makedepends=('cargo' 'scdoc' 'make')
