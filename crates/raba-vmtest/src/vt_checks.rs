@@ -121,6 +121,31 @@ pub fn two_instances_do_not_take_the_same_terminal(report: &mut Report) {
     });
 }
 
+/// `Boot.Tty=auto` keeps out of the range an init system names.
+///
+/// `VT_OPENQRY` answers with the *lowest* free terminal and reserves nothing,
+/// so a `getty` sent to that number afterwards lands on top of the splash.
+/// Alpine reproduces it: `/etc/inittab` fills tty1..tty6, and busybox init
+/// starts those entries only after the runlevel the splash starts from — later
+/// than the moment the kernel was asked. See `docs/alpine.md`.
+///
+/// A floor and not an exact number, because what matters is the distance from
+/// the bottom rather than which terminal happened to be free. The checks above
+/// this one hold terminals of their own.
+pub fn the_chosen_terminal_is_out_of_the_getty_range(report: &mut Report) {
+    report.check("an automatic terminal is above the range gettys use", || {
+        let vt = Vt::acquire().map_err(|e| format!("acquire: {e}"))?;
+        let number = vt.number();
+        println!("# auto chose tty{number}");
+        if number <= 7 {
+            return Err(format!(
+                "tty{number} is inside tty1..tty7, where inittab and greeters put theirs"
+            ));
+        }
+        Ok(())
+    });
+}
+
 /// RABA yields when something else owns the screen.
 ///
 /// The case this stands for is a display server or another splash already in

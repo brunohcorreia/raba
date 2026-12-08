@@ -7,31 +7,63 @@
 #
 # runsvdir starts every enabled service at once. There is no `after`, no
 # dependency and no "last in the runlevel", so there is no moment this script
-# can be scheduled at that means "the boot is done". Enabling it as an ordinary
-# service would end the splash immediately.
+# can be scheduled at that means "the boot is done".
 #
-# Two honest ways to use it:
+# What it waits for instead is the splash's own state. `Boot.Timeout` moves the
+# splash to `revealed` — the console is handed back and the art is cleared —
+# and deliberately leaves the process alive, so that a boot which resumes can
+# take the screen back. Past that point the process is holding a terminal
+# nobody is looking at, and ending it is the whole job of this service. The
+# splash therefore lasts exactly as long as `Boot.Timeout` says, and this file
+# decides nothing about how long a splash is.
 #
-#   1. Call `raba-ctl quit --wait` from the `run` script of whatever takes the
-#      screen — the display manager's service, or the getty's. That is the
-#      event, named directly.
+# **Do not wait for a getty or a display manager here.** It reads as the
+# obvious condition and it is wrong on this init: runsvdir starts every service
+# at the same moment, so `sv check agetty-tty1` is true a second into the boot,
+# before the splash has drawn a frame. Measured on Void, with this file
+# suggesting exactly that: the quit went out before raba had bound its socket,
+# `raba-ctl` exited 0 because nothing was listening, this service took itself
+# down, and the splash that started a moment later ran for the rest of the
+# uptime.
 #
-#   2. Enable this service and give it a condition to wait for. `RABA_QUIT_WHEN`
-#      is a command run until it succeeds; the splash ends when it does.
-#      For example, on Void:
+# `RABA_QUIT_WHEN` overrides the condition for a machine that has a better one.
+# It is a command, run until it succeeds, and it belongs in `conf` beside this
+# file, which is where distributions that ship runit keep a service's settings:
 #
-#          RABA_QUIT_WHEN='sv check lightdm'
+#     # /etc/sv/raba-quit/conf
+#     RABA_QUIT_WHEN='sv check lightdm'
 #
-# With no condition set this waits for Boot.Timeout to do the work instead,
-# which is the behaviour of a machine with this service left disabled.
+# The other honest way to use RABA under runit is not this service at all: call
+# `raba-ctl quit --wait` from the `run` script of whatever takes the screen.
+# That names the event directly and needs nothing here.
 # ---------------------------------------------------------------------------
 
 exec 2>&1
 
-if [ -z "${RABA_QUIT_WHEN}" ]; then
-    echo "raba-quit: RABA_QUIT_WHEN is not set; leaving the splash to Boot.Timeout"
-    exec sv down raba-quit
-fi
+# runsv runs this with the service directory as the working directory, so a
+# plain relative path is the file beside this one. Sourced rather than read as
+# an envdir because that is the convention on the distributions that ship
+# runit, and a setting nobody can find is a setting nobody uses.
+[ -r ./conf ] && . ./conf
+
+: "${RABA_QUIT_WHEN:=/usr/bin/raba-ctl status | grep -q 'phase: revealed'}"
+
+# Wait for a splash to exist before waiting for it to finish, and give up if
+# none appears. This service and the splash are started at the same instant, so
+# the first few seconds of "no instance" mean nothing; a machine where the
+# splash is not enabled at all would otherwise poll until it was shut down.
+#
+# `ping` and not `status`: it is the one raba-ctl command that reports the
+# absence of an instance as a failure rather than as a quiet success.
+waited=0
+while ! /usr/bin/raba-ctl ping > /dev/null 2>&1; do
+    waited=$((waited + 1))
+    if [ "$waited" -gt 60 ]; then
+        echo "raba-quit: no splash appeared in 60 seconds; there is nothing to end"
+        exec sv down raba-quit
+    fi
+    sleep 1
+done
 
 while ! sh -c "${RABA_QUIT_WHEN}" > /dev/null 2>&1; do
     sleep 1

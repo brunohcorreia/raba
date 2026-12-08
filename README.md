@@ -317,6 +317,8 @@ Braille or sextants.
 | [docs/boot-order.md](docs/boot-order.md) | kernel parameters and hook placement |
 | [docs/coexistence.md](docs/coexistence.md) | Plymouth, getty, and when not to draw |
 | [docs/alpine.md](docs/alpine.md) | musl, busybox init and OpenRC: what runs there and what does not |
+| [docs/chimera.md](docs/chimera.md) | musl, dinit and a BSD userland: what runs there and what does not |
+| [docs/void.md](docs/void.md) | runit, dracut and an init with no ordering: how the splash ends there |
 | [docs/secure-boot.md](docs/secure-boot.md) | Secure Boot, TPM measurements, lockdown |
 | [docs/packaging.md](docs/packaging.md) | packaging conventions, and the practices RABA refuses |
 | [docs/compatibility.md](docs/compatibility.md) | what an upgrade may never break |

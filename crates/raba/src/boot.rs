@@ -530,7 +530,24 @@ impl<'a, C: Console> Session<'a, C> {
         // restarts.
         let size = vt.size();
         if self.screen != Some(size) {
+            let replaced = self.screen.is_some();
             self.screen = Some(size);
+            // Forgetting what was shown is half the repair. The other half is
+            // erasing it. A mode change does not empty the console: the kernel
+            // keeps the character cells and re-renders them into the new
+            // geometry, so the frame that was up is still up, at the old
+            // layout's coordinates. The next frame is written out in full, but
+            // "in full" covers the cells the *new* layout uses, and every cell
+            // the old one lit outside that rectangle stays lit. Chimera showed
+            // the splash twice, side by side, when fbcon took the console from
+            // 80x25 to 160x50 mid-animation.
+            //
+            // Only on a size that *changed*, and so only when there was a
+            // previous one: the first reading is not a change, and a console
+            // this process has just been given is already blank.
+            if replaced {
+                let _ = raba_term::clear(vt);
+            }
             // Infallible by design: a console past the cell bound is clamped
             // rather than refused, so there is no size to give up on. See
             // `Grid::screen`.

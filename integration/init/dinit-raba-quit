@@ -5,12 +5,15 @@
 # Quit: Boot.Timeout reveals the console but leaves the process running, by
 # design, so that a boot which resumes can take the screen back.
 #
-# `after = login` places this on the far side of the thing raba-quit.service is
-# ordered after. dinit ignores an `after` naming a service that is not there, so
-# a machine with no login service runs this as soon as its dependencies allow.
+# `after` places this on the far side of the thing raba-quit.service is ordered
+# after. dinit's `after` does not by itself cause the named service to be
+# loaded — dinit-service(5) — so a machine with no such service runs this as
+# soon as its dependencies allow, and both spellings can be listed: it is
+# `login.target` on Chimera and `login` elsewhere.
 type = scripted
 command = /usr/bin/raba-ctl quit --wait
 # A splash that was never started must not fail the boot it was decorating.
 # raba-ctl exits 0 when nothing is listening; this covers the rest.
 restart = false
+after = login.target
 after = login

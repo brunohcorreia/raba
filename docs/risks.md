@@ -161,43 +161,60 @@ The initramfs starts one, a service starts another, both draw. Garbage on screen
 
 If RABA draws on tty1 and `getty@tty1` starts, they fight.
 
-> Mitigation: acquire a free VT with `VT_OPENQRY` the way psplash does, rather than
-> hardcoding tty1. Costs a VT switch, removes a whole class of conflict.
+> Mitigation: `Boot.Tty=auto` takes the highest free terminal rather than the lowest,
+> read from the allocation mask `VT_GETSTATE` returns. Costs a VT switch, and puts the
+> splash at the far end of the range from everything that names a terminal by number.
+> `VT_OPENQRY` remains the fallback.
 
-`VT_OPENQRY` reports a terminal that is free when it is called. It does not reserve one.
-Where the splash starts before the terminal's eventual owner does, the answer is correct
-and then stops being correct.
+**This lowers the chance of a collision; it does not remove it.** Nothing in the kernel
+reserves a terminal. `VT_OPENQRY` reports one that is free when it is called, and the
+mask `VT_GETSTATE` returns says the same thing about all sixteen: where the splash starts
+before the terminal's eventual owner does, either answer is correct and then stops being
+correct.
 
-Alpine is the measured case: `/etc/inittab` respawns `getty` on tty1 through tty6, and
-busybox init starts those entries only after `openrc default` completes — later than the
-`boot` runlevel the splash starts from. The animation and a login prompt end up on one
-screen. See [alpine.md](alpine.md).
+Alpine is the measured case for why the lowest was the wrong end: `/etc/inittab` respawns
+`getty` on tty1 through tty6, and busybox init starts those entries only after `openrc
+default` completes — later than the `boot` runlevel the splash starts from, so
+`VT_OPENQRY` handed it tty7 and a getty took it afterwards. From the top the splash takes
+tty15, which is measured on Arch, Alpine and Chimera. See [alpine.md](alpine.md).
 
-The same shape applies to any greeter that opens a terminal by name after the splash has
-chosen one, including a TUI greeter ordered after `plymouth-quit-wait.service` on a machine
-that has no `display-manager.service`.
+A machine with fifteen terminals already allocated gets the collision back. So does any
+greeter that opens a terminal by name after the splash has chosen one, including a TUI
+greeter ordered after `plymouth-quit-wait.service` on a machine with no
+`display-manager.service`.
 
 Pinning `Tty=` outside the range the init system uses avoids it, and is a per-machine
 answer to a design question: whether the splash should hold a claim on the terminal rather
 than a report about it.
 
-### Leaving the screen, outside systemd — **not covered**
+### Leaving the screen under runit — **covered, by not asking the init**
 
 `Boot.Timeout` reveals the console; it does not end the process. `Phase::Revealed` leaves
-only on `Event::Quit`, so that a boot which resumes can take the screen back. Under systemd
-`raba-quit.service` sends that event.
+only on `Event::Quit`, so that a boot which resumes can take the screen back. Something
+has to send that event.
 
-Nothing sends it under OpenRC, runit, s6 or dinit. The service files hand off in `stop_pre`
-and its equivalents, which fire when the service is stopped, and no boot stops it.
+OpenRC has `after *`, dinit has `after`, s6 has a dependency graph, and each ships a quit
+service that uses it. **runit has no ordering between services at all** — `runsvdir`
+starts every enabled service at the same instant — so there is nowhere to say "after the
+boot is done".
 
-Measured on Alpine: the splash holds the screen for the whole of `Boot.Timeout`, reveals
-the console, and stays resident holding `/run/raba.sock` for the rest of the uptime. A
-later instance finds it on the socket and declines, correctly, for as long as the machine
-is up.
+The answer is that the quit service does not need to know when the boot is done. It needs
+to know when the *splash* is done, and the splash says so: `phase: revealed` means the
+console has been handed back and the process is all that is left of it. That is what
+[`integration/init/runit/raba-quit/run`](../integration/init/runit/raba-quit/run) waits
+for, and `RABA_QUIT_WHEN` overrides it for a machine with a better condition.
 
-> Mitigation: none written. The four non-systemd service files were shipped without a
-> counterpart to `raba-quit.service`, and the gap is in the design rather than in any one
-> of them.
+> The condition this file used to suggest was the wrong one, and it took a boot to find
+> out. Naming whatever takes the screen — `sv check agetty-tty1`, or a display manager —
+> is true a second into the boot on an init with no ordering. Measured on Void: the quit
+> went out before `raba` had bound its socket, `raba-ctl` exited 0 because nothing was
+> listening, the service took itself down, and the splash held tty15 for the rest of the
+> uptime.
+
+Measured: on Alpine under OpenRC the quit service ends the splash and the login prompt
+takes the screen back; on Chimera under dinit `raba-ctl quit --wait` returns 0 and the
+process exits; on Void under runit the splash ends on `phase: revealed` and six gettys
+take the screen, with nothing of RABA left running.
 
 ### 256-colour themes on a 16-colour console
 

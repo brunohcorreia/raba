@@ -16,6 +16,40 @@
 # and cost a forty-minute run.
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The text of virtual console N, with the device node made if it is missing.
+#
+# /dev/vcsN is created by whatever populates /dev, and not every machine
+# creates all of them: Alpine's mdev makes /dev/vcs1 and stops there, so an
+# Alpine boot where RABA correctly drew a logo on tty15 reported an empty
+# console — the node the check read did not exist, and "cannot read it" and
+# "nothing was on it" came out as the same answer.
+#
+# The numbers are not a guess: vcs is character major 7, minor N for /dev/vcsN,
+# fixed in the kernel's Documentation/admin-guide/devices.txt. Making the node
+# is reading the console the long way round, not writing to it.
+vcs_of() {
+    n=$1
+    node="/dev/vcs${n}"
+    if [ ! -e "$node" ]; then
+        mknod "$node" c 7 "$n" 2> /dev/null || return 1
+    fi
+    cat "$node" 2> /dev/null
+}
+
+# How much ink is on a console: every byte that is not blank.
+#
+# Not `tr -cd '[:graph:]'`, which is what this used to be. busybox's tr does
+# not implement POSIX character classes and reads `[:graph:]` as the literal
+# set {[ : g r a p h ]} — so on Alpine it counted how many of those eight
+# characters the art happened to contain. The Alpine logo contains exactly 32,
+# which is the number this check reported for three runs while the watcher's
+# own capture held the whole logo, 8000 bytes of it.
+#
+# Explicit characters, because they are the one thing every tr agrees on.
+ink_of() {
+    tr -d ' \t\n\r\f\v\000' < "$1" 2> /dev/null | wc -c
+}
+
 end=$(( $(cut -d. -f1 /proc/uptime) + 12 ))
 best=0
 while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ]; do
@@ -38,11 +72,11 @@ while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ]; do
             # and that is tty1. The fullest snapshot wins, so a login
             # prompt's handful of characters never displaces a screen of
             # art.
-            if ! cat "/dev/vcs$n" > /run/raba-watch-screen.new 2>> /run/raba-watch.err
+            if ! vcs_of "$n" > /run/raba-watch-screen.new 2>> /run/raba-watch.err
             then
                 echo "could not read /dev/vcs$n" >> /run/raba-watch.err
             fi
-            ink=$(tr -cd '[:graph:]' < /run/raba-watch-screen.new | wc -c)
+            ink=$(ink_of /run/raba-watch-screen.new)
             if [ "$ink" -gt "$best" ]; then
                 best=$ink
                 mv /run/raba-watch-screen.new /run/raba-watch-screen.txt
@@ -56,7 +90,14 @@ while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ]; do
     # is the failure this was written to catch, and "which syscall is
     # it sitting in" is the question that distinguishes a wedged write
     # from a loop that has decided there is nothing to draw.
-    for pid in $(pgrep -x raba 2>/dev/null); do
+    # /proc and not `pgrep`: Alpine's busybox has no pgrep, and a watcher
+    # that silently records nothing about the process it is watching is worse
+    # than one that cannot start.
+    for pid in $(for e in /proc/[0-9]*/comm; do
+            read -r c < "$e" 2>/dev/null || continue
+            case $c in '('*')') c=${c#'('}; c=${c%')'} ;; esac
+            [ "$c" = raba ] && { p=${e#/proc/}; echo "${p%/comm}"; }
+        done); do
         printf '%s pid=%s state=%s wchan=%s\n' \
             "$(cut -d' ' -f1 /proc/uptime)" "$pid" \
             "$(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null)" \
@@ -78,8 +119,8 @@ while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ]; do
         held=$(printf '%s' "$said" | sed -n 's/.*terminal: \([0-9]*\).*/\1/p')
         if [ -n "$held" ] && [ "$held" != 0 ]; then
             echo "$held" > /run/raba-watch-tty
-            if cat "/dev/vcs$held" > /run/raba-held.new 2>/dev/null; then
-                held_ink=$(tr -cd '[:graph:]' < /run/raba-held.new | wc -c)
+            if vcs_of "$held" > /run/raba-held.new 2>> /run/raba-watch.err; then
+                held_ink=$(ink_of /run/raba-held.new)
                 if [ "$held_ink" -gt "$(cat /run/raba-held-ink 2>/dev/null || echo 0)" ]
                 then
                     echo "$held_ink" > /run/raba-held-ink

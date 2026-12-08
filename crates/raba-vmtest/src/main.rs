@@ -145,6 +145,7 @@ fn run_the_checks() {
     vt_checks::the_terminal_never_leaves_text_mode(&mut report);
     vt_checks::frames_are_written_to_the_borrowed_terminal(&mut report);
     vt_checks::two_instances_do_not_take_the_same_terminal(&mut report);
+    vt_checks::the_chosen_terminal_is_out_of_the_getty_range(&mut report);
     vt_checks::the_screen_being_taken_is_refused_rather_than_fought_over(&mut report);
     vt_checks::restoring_twice_is_harmless(&mut report);
     vt_checks::relinquishing_twice_is_harmless(&mut report);

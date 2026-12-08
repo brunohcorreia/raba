@@ -7,8 +7,68 @@ control protocol have version numbers of their own — see
 
 ## Unreleased
 
+### Added
+
+- **The splash leaves the screen on init systems that are not systemd.**
+  `raba-quit.service` had no counterpart, so everywhere else the splash revealed the
+  console on `Boot.Timeout` and then stayed resident for the rest of the uptime,
+  holding `/run/raba.sock`. Quit services now ship for OpenRC, dinit and s6. runit has
+  no ordering and its file says so, offering a condition to wait for instead.
+- **Tier 3b covers Alpine and Gentoo.** Alpine is the first distribution in the suite
+  that does not run systemd — musl, busybox init, OpenRC — and the first boot of that
+  path produced six defects. Gentoo builds from an image with no Rust installed. See
+  [docs/alpine.md](docs/alpine.md).
+- **A tier that builds a machine from a rootfs tarball**, `scripts/rootfs-test.sh`, for
+  the distributions that publish no cloud image and so can never be in tier 3b — which is
+  every dinit, runit and s6 machine there is. The first of them is Chimera Linux: musl,
+  dinit, clang, a FreeBSD-derived userland and no GNU make at all. Like every other tier
+  it needs no root on the host. See [docs/chimera.md](docs/chimera.md) and
+  [docs/void.md](docs/void.md). The second machine is Void: runit, dracut, glibc, and the
+  last init system RABA shipped files for without ever having booted one.
+
+### Changed
+
+- **`Boot.Tty=auto` takes the highest free terminal rather than the lowest.**
+  `VT_OPENQRY` reports a terminal that is free when it is called and reserves nothing,
+  so a splash that starts before the gettys do is handed a terminal `inittab` is about
+  to claim. The choice now comes from the allocation mask `VT_GETSTATE` reports, from
+  the top down, which keeps the splash out of the range getty tables and greeters name.
+  `VT_OPENQRY` remains the fallback. This lowers the chance of a collision; nothing
+  reserves a terminal, and the documentation no longer says otherwise.
+- `raba-setup` detects the init system instead of printing `systemctl enable` on every
+  machine, and reports `mkinitfs` — which cannot carry RABA into an image — where it
+  finds it. Under dinit it now also prints the `dinitctl enable` that puts the service
+  in the boot bundle; installing the file enables nothing on its own.
+- **The runit quit service waits for the splash instead of for the boot.** It took a
+  condition to poll and suggested naming whatever takes the screen — a getty, a display
+  manager. `runsvdir` starts every enabled service at the same instant, so that condition
+  is true a second into the boot: on Void the quit went out before `raba` had bound its
+  socket, `raba-ctl` exited 0 because nothing was listening, the service took itself down,
+  and the splash held a terminal for the rest of the uptime. It now waits for the splash's
+  own `phase: revealed`, which is the moment the console has been handed back and the
+  process is all that is left of it. `RABA_QUIT_WHEN` remains an override and is now read
+  from `/etc/sv/raba-quit/conf`, which the script sources; before this there was no way to
+  set it at all, and with nothing set the service did nothing.
+- `raba-setup` no longer tells a runit machine to `cp -r` the whole `runit/` directory into
+  `/etc/sv/raba/`. That directory holds the quit service's script too, so the copy put
+  `raba-quit-run` inside the splash's own service directory, where `runsv` ignores it.
+
 ### Fixed
 
+- **The dinit service file could not start on Chimera**, the first distribution its
+  own header names. It declared `depends-on = early-filesystems`; Chimera's targets are
+  `early-root-rw.target` and `early-console.target`, and `depends-on` fails a service
+  whose dependency cannot be loaded. The ordering is now `after`/`before`, which
+  `dinit-service(5)` documents as doing nothing when the named service is absent — so
+  one file can order itself on machines whose target names it cannot know.
+- **A console that changed size showed the splash twice.** A mode change does not
+  empty the console: the kernel keeps the character cells and re-renders them into the
+  new geometry. The splash forgot what it had drawn, so the next frame was written out
+  in full — but "in full" covers the cells the new layout uses, and every cell the old
+  one lit outside that rectangle stayed lit. The console is now erased when its size
+  changes. Visible wherever the kernel hands the console from a BIOS or EFI text mode to
+  fbcon mid-boot, which is most machines with a graphics driver outside the initramfs;
+  measured on Chimera, going from 80x25 to 160x50.
 - A console larger than 1024 cells in either axis now gets a splash. The format's
   canvas limits were applied to the screen grid as well, so `Player::new` returned
   `None` and `play` drew nothing. Screen grids are now bounded by total cells

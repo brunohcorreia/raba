@@ -18,6 +18,50 @@
 Everything below was observed on that machine. Nothing here is inferred from another
 distribution.
 
+## In the test suite
+
+`scripts/distro-test.sh --distro alpine` runs this unattended: it boots Alpine's
+cloud-init image, builds from source with apk's own Rust, installs the OpenRC pair, and
+reboots into a machine whose splash it then interrogates from the inside. All six checks
+pass, the last of them reading 647 printable characters off tty15 against a theme that
+holds 648.
+
+Alpine is the only distribution in tier 3b that does not run systemd, and the only one
+that could be: of the distributions without systemd, it alone publishes a bootable disk
+image with cloud-init in it. Void, Chimera and Artix publish live ISOs and rootfs
+tarballs, and Gentoo's two disk images both carry systemd. See
+[development.md](development.md).
+
+Several things about that tier had to change before Alpine could be in it. Each was an
+assumption nobody had written down, and each had held only because every machine the tier
+had ever booted was GNU userland under systemd:
+
+- The service files the harness installs were systemd units, so the tier could only ever
+  have tested the path that already worked.
+- A write to `/dev/console` reaches the console the kernel calls preferred, which is the
+  last `console=` on the command line. Alpine's image ends that list with `tty0`, so every
+  marker the harness prints went to a screen instead of to the serial line it greps. The
+  first Alpine run produced four complete boots and an empty log.
+- **busybox has no `pgrep`.** The checks used it to ask what was running, and its absence
+  is silent in both directions at once: "nothing of raba is left running" passed because
+  nothing could be found, and "a login prompt is up" failed for the same reason, in the
+  same run. The checks read `/proc/PID/comm` now, which needs nothing installed.
+- **busybox's `tr` does not implement POSIX character classes.** `tr -cd '[:graph:]'`,
+  which is how much ink was counted on a console, reads `[:graph:]` as the literal set
+  `{[ : g r a p h ]}`. The Alpine logo contains exactly 32 of those eight characters, and
+  32 is what three consecutive runs reported for a console the watcher had captured whole:
+  8000 bytes with the logo in the middle of it. The count is now over explicit
+  characters.
+- **`/dev/vcs15` does not exist.** Alpine's `mdev` creates `/dev/vcs1` and stops, so
+  reading the terminal RABA drew on failed with `No such file or directory` — which the
+  check could not tell apart from a console that was blank. `vcs` is character major 7,
+  minor *N*, so the harness makes the node and reads it.
+- **No getty can be running while the check runs.** busybox init runs `/sbin/openrc
+  default` as a `::wait:` entry and spawns the gettys in `/etc/inittab` only once it
+  returns, so a check that runs inside the default runlevel is asking whether the screen
+  was handed back before there was anything to hand it to. The OpenRC check service
+  backgrounds itself and asks six seconds later.
+
 ## What works without changes
 
 The workspace builds from a clean checkout with `git`, `build-base`, `musl-dev`, `rust`,
@@ -73,27 +117,26 @@ The splash therefore starts **after** the kernel, after the initramfs, and after
 `sysinit` runlevel. Every boot message produced up to that point has already been printed.
 This position is for machines that do not rebuild their initramfs, and it is visibly later.
 
-## What the OpenRC path leaves unsolved
-
-### Nothing sends `Quit`
+## How the splash ends here
 
 `Boot.Timeout` reveals the console; it does not end the process. `Phase::Revealed` leaves
-only on `Event::Quit`, so that a boot which resumes can take the screen back.
+only on `Event::Quit`, so that a boot which resumes can take the screen back. Under
+systemd `raba-quit.service` sends that event; here
+[`integration/init/openrc-raba-quit`](../integration/init/openrc-raba-quit) does, from the
+`default` runlevel with `after *`, which is as close to "the boot is done" as the runlevel
+model gets.
 
-Under systemd, `raba-quit.service` sends that event. **Under OpenRC, runit, s6 and dinit,
-nothing does.** `stop_pre` in the OpenRC service fires on `rc-service raba stop`, which no
-boot performs.
+It also runs `rc-service raba zap`. `openrc-raba` is `command_background="yes"` with a pid
+file, and RABA exiting — the correct end of a splash — leaves that file behind with no
+process under it, which OpenRC reports as `crashed` for the rest of the boot. `zap` is
+OpenRC's own way of recording that a service ended on purpose.
 
-The observed consequence: the splash holds the screen for the full `Boot.Timeout`, then
-reveals the console and stays resident, holding `/run/raba.sock`, for the remaining uptime.
-A later instance finds it on the socket and declines, correctly, forever.
+`Boot.Timeout` remains the backstop. A machine that never reaches the `default` runlevel
+gets its console back on the timeout rather than keeping a splash.
 
-### The service is modelled as a daemon that does not end
-
-`command_background="yes"` has `start-stop-daemon` write `/run/raba-openrc.pid`. When RABA
-does exit — which is the correct end of a splash — the pid file outlives it and
-`rc-service raba status` reports `crashed`. `rc-status` shows the service in that state for
-the rest of the boot.
+runit, which has no ordering at all, is answered differently: its quit service waits for
+the splash's own `phase: revealed` rather than for anything the init can tell it. See
+[void.md](void.md).
 
 ## `VT_OPENQRY` answers for the moment it is asked
 
@@ -128,14 +171,17 @@ yields. There is no named check for `fbsplash`, so the logged reason is the gene
 Omitting `splash=` from the kernel command line leaves `fbsplash` unstarted;
 `initramfs-init` parses `quiet` independently of it.
 
-## `raba-setup` does not describe this machine
+## What `raba-setup` says here
 
-| reported | actual |
-|---|---|
-| `initramfs: none found` | `mkinitfs`, which `machine::Generator` does not know |
-| `/boot/initramfs-virt ... probably stale` | the image never carried RABA, and rebuilding it will not change that |
-| `sudo systemctl enable raba-quit.service raba-quit-wait.service` | there is no systemd; `crates/raba-setup/src/main.rs` prints this line unconditionally |
-| `not checked: lsblk is not installed` | correct, and the intended degradation |
+`mkinitfs` is reported but is not a `machine::Generator`, and the distinction is the
+point: a `Generator` is something `--apply` can rebuild an image with, and `mkinitfs` has
+no hook to rebuild one *into*. Naming it anyway is the difference between "this machine
+has no initramfs" — which is false and sends a reader looking for the wrong thing — and
+"this machine has one RABA cannot get into".
+
+The init system is detected rather than assumed, so the commands printed under `then:`
+are OpenRC's. `not checked: lsblk is not installed` is correct and is the intended
+degradation.
 
 ## Options accepted and not honoured
 

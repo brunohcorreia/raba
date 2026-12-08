@@ -864,6 +864,42 @@ fn a_console_that_changes_size_is_redrawn_in_full_without_restarting_the_animati
     running.finish();
 }
 
+/// A mode change does not empty the console. The kernel keeps the character
+/// cells and re-renders them into the new geometry, so the frame that was up is
+/// still up — at the old layout's coordinates. Redrawing in full covers only
+/// the cells the new layout uses, which left Chimera showing the splash twice,
+/// side by side, when fbcon took the console from 80x25 to 160x50.
+#[test]
+fn a_console_that_changes_size_is_erased_before_the_next_frame() {
+    let scratch = Scratch::new("resize-erases");
+    let settings = scratch.settings();
+    let console = Fake::new();
+    let running = Running::start(settings, console.clone());
+
+    until("the animation to be under way", || console.log().frames.len() > 3);
+    let before = console.log().frames.len();
+    // One already: taking a terminal starts from a known screen. What this test
+    // is about is the second one.
+    let erasures = |bytes: &[u8]| bytes.windows(4).filter(|w| *w == b"\x1b[2J").count();
+    assert_eq!(
+        erasures(&console.written()),
+        1,
+        "the only erase so far should be the one that taking the terminal does"
+    );
+
+    console.resize(160, 50);
+    until("frames at the new size", || console.log().frames.len() > before + 4);
+
+    let after: Vec<u8> = console.log().frames.iter().skip(before).flatten().copied().collect();
+    assert!(
+        erasures(&after) > 0,
+        "nothing erased the console after it changed size, so the old frame stays on screen"
+    );
+
+    running.ask("quit");
+    running.finish();
+}
+
 /// A console past the screen grid's cell bound is clamped, not refused: the art
 /// is drawn in the region a grid can cover. Until `Grid::screen` existed this
 /// ended the run with `Outcome::CannotDraw` and no splash appeared at all.

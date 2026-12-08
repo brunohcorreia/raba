@@ -48,6 +48,13 @@ if [ -f /etc/default/grub ]; then
     else
         sed -i 's/^\(GRUB_CMDLINE_LINUX_DEFAULT="\)/\1console=tty0 console=ttyS0 /' /etc/default/grub
     fi
+    # `grub-mkconfig` runs os-prober, which probes every block device the
+    # machine has — including the floppy controller QEMU presents by default,
+    # where each read fails after a timeout measured in minutes. A Gentoo run
+    # sat on this line with the kernel logging `I/O error, dev fd0` and no
+    # other sign of life. There is one operating system on this disk and the
+    # harness put it there.
+    echo 'GRUB_DISABLE_OS_PROBER=true' >> /etc/default/grub
     if command -v grub-mkconfig > /dev/null; then
         grub-mkconfig -o /boot/grub/grub.cfg
     elif command -v grub2-mkconfig > /dev/null; then

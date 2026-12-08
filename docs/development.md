@@ -91,7 +91,7 @@ program should be buildable and testable on a laptop with `cargo test`.
 
 ## Test environment
 
-Three tiers, in order of how often they run.
+In order of how often they run, which is the reverse of what each one costs.
 
 ### Tier 1 — host, pure
 
@@ -246,20 +246,46 @@ systems, real display manager handoff, Secure Boot and TPM behaviour.
 scripts/distro-test.sh                     # Arch: packages, mkinitcpio
 scripts/distro-test.sh --distro debian     # source build, initramfs-tools
 scripts/distro-test.sh --distro fedora     # source build, dracut
+scripts/distro-test.sh --distro alpine     # musl and OpenRC, started by the init
+scripts/distro-test.sh --distro gentoo     # source build with no toolchain present
 scripts/distro-test.sh --all               # each in turn
 scripts/distro-test.sh --console           # watch it happen
 scripts/distro-test.sh --keep              # leave the disks and frames behind
 ```
 
-| | installed how | initramfs | what it also answers |
-|---|---|---|---|
-| Arch | the packages the PKGBUILD builds, `pacman -U` | mkinitcpio | does the package work |
-| Debian | `make all && make install`, with apt's cargo | initramfs-tools | can a Debian packager build it today |
-| Fedora | `make all && make install`, with dnf's cargo | dracut | same question, dnf's answer |
+| | installed how | initramfs | init | what it also answers |
+|---|---|---|---|---|
+| Arch | the packages the PKGBUILD builds, `pacman -U` | mkinitcpio | systemd | does the package work |
+| Debian | `make all && make install`, with apt's cargo | initramfs-tools | systemd | can a Debian packager build it today |
+| Fedora | `make all && make install`, with dnf's cargo | dracut | systemd | same question, dnf's answer |
+| Alpine | `make all && make install`, with apk's cargo | **none** | OpenRC | does the splash work where it cannot be in the image |
+| Gentoo | `make all && make install`, after emerging a toolchain | dracut | systemd | can it be built where no Rust is installed |
 
-The two source builds are not a formality. They use the toolchain in each
-distribution's own repositories, so a `cargo` older than the MSRV shows up as a loud
-failure — which is exactly the finding worth having before promising anybody a package.
+The source builds are not a formality. They use the toolchain in each distribution's own
+repositories, so a `cargo` older than the MSRV shows up as a loud failure — which is
+exactly the finding worth having before promising anybody a package. Gentoo asks a
+further question, because its images carry no Rust at all: whether one can be obtained
+and used in a single unattended run.
+
+Alpine has no initramfs column because `mkinitfs` has no hook, at build time or at boot
+time. A feature file can place the binary inside the image and nothing in the image will
+run it, so the splash is started by OpenRC instead and the four image checks are skipped
+rather than failed. See [alpine.md](alpine.md).
+
+### Which distributions this tier can reach
+
+The harness drives a guest through cloud-init, so a distribution is reachable when it
+publishes a bootable disk image with cloud-init in it, and not otherwise.
+
+| | published as | in this tier |
+|---|---|---|
+| Arch, Debian, Fedora, Alpine | cloud image with cloud-init | yes |
+| Gentoo | two cloud images, both carrying systemd | yes, as a systemd distribution |
+| Chimera, Void, Artix | live ISO and rootfs tarballs | no — [tier 3d](#tier-3d--a-machine-built-from-a-rootfs-tarball) builds them instead; Chimera and Void are covered there |
+
+Alpine is therefore the only distribution in this tier that does not run systemd. Gentoo
+publishes OpenRC only as a stage3 tarball, which has the same problem as the three in the
+last row.
 
 The distribution's own cloud image, cached once in `target/distro/<distro>/base.qcow2`
 and never written to — every run gets a copy-on-write overlay. **Nothing here needs
@@ -354,6 +380,51 @@ initramfs instance is already drawing. The two configuration cases edit
 why — and `no-binary` cannot reach the copy baked into the image. Breaking the early
 instance means regenerating the initramfs inside the guest per case, which is minutes
 rather than seconds, and it is not done.
+
+### Tier 3d — a machine built from a rootfs tarball
+
+```sh
+scripts/rootfs-test.sh --distro chimera
+scripts/rootfs-test.sh --distro void
+scripts/rootfs-test.sh --rebuild        # reuse the unpacked root, rebuild RABA
+```
+
+Tier 3b can only reach a distribution that publishes a cloud image, which excludes every
+dinit, runit and s6 machine there is. This tier builds the machine instead of downloading
+it: a rootfs tarball is unpacked, the distribution's own package manager installs a
+toolchain and a kernel into it, RABA is built from the working tree and installed the way
+`raba-setup` says to, and the result is turned into a filesystem image and booted.
+
+| | init | libc | compiler | userland | initramfs | packages |
+|---|---|---|---|---|---|---|
+| Chimera | dinit | musl | clang/LLVM | chimerautils (BSD) | initramfs-tools | apk |
+| Void | runit | glibc | gcc | GNU | dracut | xbps |
+
+Chimera is the first machine in the suite whose `make` is not GNU make — it has none, and
+`gmake` is a separate package — and the first to run dinit, whose service files had
+shipped without ever being started. Void is the same for runit, which was the last init
+system in that position. See [chimera.md](chimera.md) and [void.md](void.md).
+
+The two differ on more than the init: Chimera's initramfs instance survives `switch_root`
+and the service started afterwards declines, while on Void dracut kills it before the
+pivot and the service starts a second instance that resumes from `/run/raba.state`. Both
+look the same on screen, which is the point, and only one of them exercises the state
+file.
+
+**Nothing here needs root either, and the way that works is worth knowing before changing
+it.** `unshare --map-auto` maps the invoking user's `/etc/subuid` range into a namespace
+where the unpacked tree can own files as uid 0, 81 and 998 the way the tarball says it
+should; a plain `unshare -r` maps one uid and the unpack fails on the first file owned by
+anything else. `mke2fs -d` then builds the filesystem image from that tree without
+mounting anything. The image build runs *outside* the namespace that has `/proc` bound
+in, because `mke2fs -d` copies what it sees and what it would see there is the host's.
+
+There is no bootloader. QEMU is given the kernel and the initramfs out of the tree with
+`-kernel` and `-initrd`, which skips an install step that would say nothing about RABA.
+
+`console=ttyS0` is last on the kernel command line on purpose. The console userspace
+writes reach through `/dev/console` is the last one named, and `tty0` stays available for
+the splash to draw on. A verdict the host cannot read is a run with no result.
 
 ### Recording a boot
 
@@ -473,7 +544,7 @@ an untested claim, and should be treated as a documentation bug.
 | `cargo fmt --check` | upstream watch: latest Durdraw, kernel versions |
 | `cargo deny` — licences, advisories | visual regression via `screendump` |
 | tier 3a VM tests | tier 3c: power cuts and the sabotage matrix |
-| binary size check | |
+| binary size check | tier 3d: a machine built from a rootfs tarball |
 
 **Binary size is a gate, not a metric.** A threshold with a small allowance; crossing it
 fails the build. It is the only thing that keeps "stay small" from decaying into a slogan,

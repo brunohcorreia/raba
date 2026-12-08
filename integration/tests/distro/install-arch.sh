@@ -7,7 +7,7 @@
 # puts the failing command last in the serial log instead of burying it under
 # the cascade, and the marker gives the host something to grep for.
 set -ex
-trap 'echo "raba-test-install-failed: line ${LINENO}: ${BASH_COMMAND}" > /dev/console' ERR
+trap '/usr/local/bin/raba-say "raba-test-install-failed: line ${LINENO}: ${BASH_COMMAND}"' ERR
 
 # A screen the host can photograph; see raba-test-console.
 /usr/local/bin/raba-test-console

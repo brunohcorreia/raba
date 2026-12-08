@@ -1,11 +1,26 @@
-# RABA under dinit. Install as /etc/dinit.d/raba.
+# RABA under dinit. Install as /etc/dinit.d/raba, then `dinitctl enable raba`.
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Chimera and Artix. `restart = false` is the important line: the splash runs
 # once per boot and exiting is how it succeeds.
+#
+# Ordering through `after`/`before` and never `depends-on`. The three are not
+# interchangeable: `depends-on` *starts* the named service and fails this one
+# if it cannot be loaded, while `after` and `before` only order against a
+# service that is starting anyway and are documented to do nothing when the
+# name is unknown — see dinit-service(5). A single service file has to work on
+# machines whose target names it cannot know, so every line here is of the kind
+# that costs nothing when the name is absent.
 type = process
 command = /usr/bin/raba
 restart = false
 smooth-recovery = false
-depends-on = early-filesystems
+# /run has to be writable before the control socket can be bound, and a console
+# has to exist before there is anything to draw on. Both names are Chimera's.
+after = early-root-rw.target
+after = early-console.target
+# Ahead of whatever puts a prompt on the screen. Both spellings, because the
+# service is `login.target` on Chimera and `login` elsewhere, and the one that
+# does not exist is ignored.
+before = login.target
 before = login

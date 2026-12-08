@@ -368,10 +368,17 @@ fn quit_advice(init: machine::Init) {
             println!("  sudo rc-update add raba-quit default");
         }
         machine::Init::Runit => {
-            println!("  sudo cp -r {share}/runit/. /etc/sv/raba/");
+            // File by file, and not `cp -r {share}/runit/.`, which this used
+            // to print: that directory holds the quit service's script too, so
+            // the copy put `raba-quit-run` inside the splash's own service
+            // directory, where runsv ignores it and nobody looks for it.
+            println!("  sudo install -Dm755 {share}/runit/run    /etc/sv/raba/run");
+            println!("  sudo install -Dm755 {share}/runit/finish /etc/sv/raba/finish");
             println!("  sudo ln -s /etc/sv/raba /var/service/");
             println!("     — runit has no ordering, so read the header of");
-            println!("       {share}/runit/raba-quit-run before enabling the quit service");
+            println!("       {share}/runit/raba-quit-run before enabling the quit service;");
+            println!("       it installs as /etc/sv/raba-quit/run and wants a condition in");
+            println!("       /etc/sv/raba-quit/conf");
         }
         machine::Init::S6 => {
             println!("  the service files are in {share}/s6/");
@@ -381,6 +388,11 @@ fn quit_advice(init: machine::Init) {
         machine::Init::Dinit => {
             println!("  sudo install -Dm644 {share}/dinit-raba      /etc/dinit.d/raba");
             println!("  sudo install -Dm644 {share}/dinit-raba-quit /etc/dinit.d/raba-quit");
+            // Copying the file enables nothing. dinit starts what is linked
+            // into the boot bundle, and `dinitctl enable` is what puts it
+            // there.
+            println!("  sudo dinitctl enable raba");
+            println!("  sudo dinitctl enable raba-quit");
         }
         machine::Init::Unknown => {
             println!("  no init system recognised. Start `raba` from whatever starts");
