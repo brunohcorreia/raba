@@ -312,6 +312,7 @@ pub fn parse(bytes: &[u8]) -> Result<Imported, DurError> {
             lines: dur.lines,
             palette,
             looping: true,
+            palette_rgb: None,
             frames,
             ops,
         },

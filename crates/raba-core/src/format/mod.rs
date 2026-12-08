@@ -17,30 +17,73 @@
 //! ```text
 //! header, 32 bytes
 //!    0  4  magic        "RABA"
-//!    4  2  version      u16
-//!    6  2  flags        u16   bit 0: loop
+//!    4  2  version      u16   = 2
+//!    6  2  flags        u16   bit 0: loop, bit 1: a palette table follows
 //!    8  2  columns      u16
 //!   10  2  lines        u16
 //!   12  4  frame_count  u32
 //!   16  4  total_bytes  u32   must equal the file length
 //!   20  1  palette      u8    0 = ANSI 16, 1 = xterm-256
 //!   21  1  scaling      u8    0 = auto, 1 = resample, 2 = crop
-//!   22  2  reserved     must be zero
-//!   24  4  op_count     u32   total across all frames
+//!   22  2  glyph_count  u16   distinct codepoints, 1..=256
+//!   24  2  pair_count   u16   distinct colour pairs, 1..=256
+//!   26  2  reserved     must be zero
 //!   28  4  crc32        u32   over everything after the header
+//!
+//! then, contiguously, in this order:
+//!
+//! glyph table, glyph_count entries of 4 bytes
+//!    0  4  codepoint    u32   strictly ascending
+//!
+//! colour pair table, pair_count entries of 2 bytes
+//!    0  1  fg           u8
+//!    1  1  bg           u8
+//!
+//! palette table, 48 bytes, present only when flags bit 1 is set
+//!       16 entries of r, g, b
 //!
 //! frame table, frame_count entries of 8 bytes
 //!    0  2  delay_ms     u16   0 means use the movie frame rate
-//!    2  2  op_count     u16
-//!    4  4  op_start     u32   index into the op array
+//!    2  1  kind         u8    0 = dense, 1 = runs
+//!    3  1  reserved     must be zero
+//!    4  4  count        u32   dense: the canvas cell count; runs: how many runs
 //!
-//! ops, op_count entries of 12 bytes
-//!    0  4  cell         u32   line * columns + column
-//!    4  4  codepoint    u32
-//!    8  1  fg           u8
-//!    9  1  bg           u8
-//!   10  2  reserved     must be zero
+//! frame bodies, concatenated in frame order
+//!    dense, count entries of 2 bytes
+//!       0  1  glyph     u8    index into the glyph table
+//!       1  1  pair      u8    index into the colour pair table
+//!    runs, count entries of 8 bytes
+//!       0  4  cell      u32   line * columns + column
+//!       4  2  length    u16   consecutive cells, at least 1
+//!       6  1  glyph     u8
+//!       7  1  pair      u8
 //! ```
+//!
+//! # Why two tables and two kinds of frame
+//!
+//! Version 1 spent twelve bytes on every cell: a `u32` cell index, a `u32`
+//! codepoint, two colour bytes and two reserved. Measured over the fifty-one themes
+//! in this repository, the richest of them uses **50 distinct characters** and
+//! **6 distinct colour pairs** — so thirty-two bits addressed fifty values and
+//! sixteen bits of colour addressed six, on every cell. The themes came to 476 KB.
+//!
+//! Indices into a per-movie table cost one byte each. A frame that covers the whole
+//! canvas then needs no cell index at all, because the cells are in order: that is
+//! the dense form, two bytes a cell. A frame that changes a few cells keeps an
+//! index and gains a run length, which is what a logo's blank margins and solid
+//! blocks are made of. The encoder picks whichever is smaller for each frame.
+//!
+//! The same fifty-one themes come to 78 KB this way. Nothing here is compression:
+//! every length is still stated before the bytes it describes, still checked in
+//! `u64` before anything is allocated, and the parser still has no dependencies.
+//!
+//! # What bounds memory now
+//!
+//! A dense body is two bytes a cell and expands to twelve bytes of [`Op`], so a
+//! smaller file can decode to more memory than version 1 allowed. The bound is
+//! therefore stated on the decoded side rather than inherited from the file size:
+//! [`limits::MAX_OPS`] is exactly the number of ops a version 1 file of the maximum
+//! size could have carried, and the decoder counts as it goes and stops there.
 //!
 //! Frame 0 carries a full canvas. Later frames carry only changed cells, which is
 //! what makes a spinner over a static logo cost a few cells per frame instead of a
@@ -58,16 +101,46 @@ pub use encode::encode;
 pub const MAGIC: [u8; 4] = *b"RABA";
 
 /// The only format version this build reads or writes.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// Size of the fixed header, in bytes.
 pub const HEADER_SIZE: usize = 32;
 
+/// Size of one glyph table entry, in bytes.
+pub const GLYPH_SIZE: usize = 4;
+
+/// Size of one colour pair table entry, in bytes.
+pub const PAIR_SIZE: usize = 2;
+
+/// Size of the optional palette table, in bytes: sixteen entries of r, g, b.
+pub const PALETTE_SIZE: usize = 48;
+
 /// Size of one frame table entry, in bytes.
 pub const FRAME_SIZE: usize = 8;
 
-/// Size of one op, in bytes.
+/// Size of one cell in a dense frame body, in bytes.
+pub const DENSE_SIZE: usize = 2;
+
+/// Size of one run in a sparse frame body, in bytes.
+pub const RUN_SIZE: usize = 8;
+
+/// Size of one decoded [`Op`] in memory, in bytes. Not a file layout — the file
+/// has not stored ops since version 1 — but the figure [`limits::MAX_OPS`] is
+/// derived from, kept here so the two cannot drift apart.
 pub const OP_SIZE: usize = 12;
+
+/// [`OP_SIZE`] as a `u32`, so [`limits::MAX_OPS`] is a division rather than a cast.
+pub const OP_SIZE_U32: u32 = 12;
+
+/// `flags` bit 0: playback repeats.
+pub const FLAG_LOOP: u16 = 1;
+
+/// `flags` bit 1: a palette table follows the colour pair table.
+pub const FLAG_PALETTE: u16 = 2;
+
+/// Every flag bit this build knows. Anything else set is a file from a future it
+/// cannot read correctly, and is rejected rather than ignored.
+pub const KNOWN_FLAGS: u16 = FLAG_LOOP | FLAG_PALETTE;
 
 /// Ceilings. These exist so a malformed header is rejected arithmetically, before
 /// anything is allocated. They are deliberately generous against real themes and
@@ -90,6 +163,22 @@ pub mod limits {
     pub const MAX_SCREEN_CELLS: usize = MAX_COLUMNS as usize * MAX_LINES as usize;
     /// At 10 fps this is nearly two hours of animation.
     pub const MAX_FRAMES: u32 = 65_535;
+    /// Entries in a movie's glyph table and colour pair table. Both are indexed by
+    /// one byte, so this is the width of that byte and not a policy.
+    ///
+    /// Only 144 characters draw reliably on a console (`docs/glyphs.md`), and a
+    /// sixteen-colour movie has at most 16 x 8 pairs, so no art meant for booting
+    /// comes close. Art that does exceed it is 256-colour art for a terminal, and
+    /// `raba-gen` fits that to sixteen colours before writing.
+    pub const MAX_TABLE: u16 = 256;
+    /// Total decoded ops in one movie.
+    ///
+    /// The bound that replaces "the file is at most 16 MiB". A dense frame body is
+    /// two bytes a cell and becomes twelve bytes of `Op`, so file size no longer
+    /// bounds memory on its own. This number is what 16 MiB of version 1 ops came
+    /// to, so the worst case a decoder can be made to allocate is unchanged by the
+    /// encoding having got smaller.
+    pub const MAX_OPS: u32 = MAX_FILE_SIZE / super::OP_SIZE_U32;
 }
 
 /// What to do when the console is not the size the art was authored for.
@@ -219,6 +308,20 @@ pub struct Movie {
     pub scaling: Scaling,
     /// Whether playback repeats. A boot animation loops; an outro does not.
     pub looping: bool,
+    /// Sixteen RGB triples this movie wants the console to use, or `None` for the
+    /// console's own.
+    ///
+    /// A console lets a program redefine its palette for one virtual terminal with
+    /// `ESC ] P n rrggbb` (`console_codes(4)`), which is how a theme gets its own
+    /// sixteen colours rather than more of them. Carrying them here rather than in
+    /// `raba.conf` means they travel into an initramfs with the art, with no second
+    /// file for a hook to copy and no way for the two to disagree — and the boot
+    /// binary parses nothing, because the escape is already hex and these are
+    /// already bytes.
+    ///
+    /// Recipes write them as `#1e1e2e`; `raba-gen` converts at build time, which is
+    /// what keeps a float parser away from the boot path.
+    pub palette_rgb: Option<[[u8; 3]; 16]>,
     pub frames: Vec<Frame>,
     pub ops: Vec<Op>,
 }

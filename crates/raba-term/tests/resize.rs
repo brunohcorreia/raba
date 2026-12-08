@@ -70,6 +70,7 @@ fn movie() -> Movie {
         palette: Palette::Ansi16,
         scaling: Scaling::Crop,
         looping: true,
+        palette_rgb: None,
         frames: vec![first, second],
         ops,
     }

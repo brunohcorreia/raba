@@ -287,6 +287,7 @@ fn frames_of(characters: &[char]) -> Movie {
         palette: raba_core::Palette::Ansi16,
         scaling: raba_core::Scaling::Crop,
         looping: true,
+        palette_rgb: None,
         frames,
         ops,
     }

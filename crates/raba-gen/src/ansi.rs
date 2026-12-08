@@ -477,6 +477,7 @@ fn to_movie(cells: &[Vec<Cell>], columns: u16, lines: u16) -> Movie {
         // A drawing: composed, meant to be seen whole, and ruined by averaging.
         scaling: Scaling::Crop,
         looping: false,
+        palette_rgb: None,
         frames: vec![frame],
         ops,
     }

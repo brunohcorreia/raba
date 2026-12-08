@@ -12,6 +12,27 @@ month's daemon.
 
 ---
 
+## When these take effect
+
+**At the first announced release.** RABA has not been published anywhere, no
+distribution packages it, and no `.raba` written by an earlier build exists outside
+this repository's history. Until that stops being true, the format and the protocol
+are free to change outright rather than in two versions forever — and the honest
+place to say so is here, in the document those rules live in, rather than leaving it
+as a tacit permission somebody has to infer.
+
+One change has already used that freedom. Version 2 of the `.raba` format replaced
+version 1 rather than being added beside it, and the committed version 1 fixture was
+deleted rather than kept, which rule 1 would otherwise forbid. The reasoning is in
+`crates/raba-core/tests/compatibility.rs`.
+
+What does **not** wait for a release is the part of rule 3 that says an unreadable
+file must still boot the machine. A version 1 file is refused by name today, with
+exit status 0 and no splash, exactly as a version 3 file would be. The difference
+between *refused* and *misread* has no start date.
+
+---
+
 ## What is a promise
 
 | | versioned by | if it meets something newer |

@@ -19,6 +19,7 @@ fn movie_of(columns: u16, lines: u16, palette: Palette, cells: &[(u32, char, u8,
         palette,
         scaling: Scaling::Auto,
         looping: true,
+        palette_rgb: None,
         frames: vec![Frame {
             delay_ms: 100,
             op_start: 0,

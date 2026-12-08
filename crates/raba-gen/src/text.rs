@@ -146,6 +146,7 @@ pub fn parse(bytes: &[u8], options: &Options) -> Result<Imported, TextError> {
         // Letters. Halving one does not give half a letter.
         scaling: Scaling::Crop,
         looping: false,
+        palette_rgb: None,
         frames: vec![frame],
         ops,
     };

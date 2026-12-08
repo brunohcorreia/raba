@@ -197,6 +197,9 @@ pub fn compose(
         lines: base.lines(),
         palette: base.palette(),
         looping,
+        // Theme palettes are not wired through the recipe yet; the format carries
+        // the field so that doing it needs no new version. See issue #7.
+        palette_rgb: None,
         frames,
         ops,
     })

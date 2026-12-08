@@ -19,6 +19,7 @@ fn movie_of(chars: &[char]) -> Movie {
         palette: Palette::Ansi16,
         scaling: Scaling::Auto,
         looping: true,
+        palette_rgb: None,
         frames: vec![Frame { delay_ms: 100, op_start: 0, op_count: ops.len() as u16 }],
         ops,
     }

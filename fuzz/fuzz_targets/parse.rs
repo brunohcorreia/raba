@@ -42,6 +42,32 @@ fuzz_target!(|data: &[u8]| {
         );
     }
 
+    // Version 2's own guarantee: a frame's ops ascend and do not overlap. This is
+    // what bounds a frame to one canvas's worth of memory, so a decoder that let a
+    // file break it would have let the file ask for more than the ceiling allows.
+    for (index, frame) in movie.frames.iter().enumerate() {
+        let mut previous: Option<u32> = None;
+        for op in movie.frame_ops(frame) {
+            if let Some(last) = previous {
+                assert!(op.cell > last, "frame {index} ops are not ascending: {last} then {}", op.cell);
+            }
+            previous = Some(op.cell);
+        }
+        assert!(
+            movie.frame_ops(frame).len() <= cells as usize,
+            "frame {index} has more ops than the canvas has cells"
+        );
+    }
+
+    // The total the decoder is allowed to produce. Everything above bounds one
+    // frame; this bounds the movie, and it is the only thing that does now that a
+    // dense body is two bytes a cell and becomes twelve bytes of Op.
+    assert!(
+        movie.ops.len() <= raba_core::format::limits::MAX_OPS as usize,
+        "decoded {} ops, over the ceiling",
+        movie.ops.len()
+    );
+
     // Re-encoding a decoded movie must produce something that decodes to the same
     // movie. This catches a decoder that is permissive in a way the encoder is not.
     let reencoded = encode(&movie);

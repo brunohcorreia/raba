@@ -46,6 +46,7 @@ fn theme(scratch: &Scratch, name: &str) {
         palette: grid.palette(),
         scaling: raba_core::Scaling::Crop,
         looping: true,
+        palette_rgb: None,
         frames: vec![raba_core::Frame {
             delay_ms: 10,
             op_start: 0,
@@ -331,6 +332,7 @@ fn theme_of(scratch: &Scratch, name: &str, ch: char) -> PathBuf {
         palette: raba_core::Palette::Ansi16,
         scaling: raba_core::Scaling::Crop,
         looping: true,
+        palette_rgb: None,
         frames: vec![raba_core::Frame {
             delay_ms: 10,
             op_start: 0,

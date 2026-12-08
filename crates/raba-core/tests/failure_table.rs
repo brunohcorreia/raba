@@ -19,7 +19,10 @@
     clippy::cast_possible_truncation
 )]
 
-use raba_core::format::{crc32, limits, FRAME_SIZE, HEADER_SIZE, OP_SIZE};
+use raba_core::format::{
+    crc32, limits, DENSE_SIZE, FLAG_PALETTE, FRAME_SIZE, GLYPH_SIZE, HEADER_SIZE, PAIR_SIZE,
+    PALETTE_SIZE, RUN_SIZE,
+};
 use raba_core::{decode, encode, DecodeError, Frame, Movie, Op, Palette, Scaling};
 
 /// A small, valid movie: 4x2 canvas, two frames, three ops.
@@ -30,6 +33,7 @@ fn valid_movie() -> Movie {
         palette: Palette::Ansi16,
         scaling: Scaling::Auto,
         looping: true,
+        palette_rgb: None,
         frames: vec![
             Frame { delay_ms: 100, op_start: 0, op_count: 2 },
             Frame { delay_ms: 0, op_start: 2, op_count: 1 },
@@ -60,6 +64,30 @@ fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
 
 fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
     bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Where each section of a version 2 file begins, read out of its own header.
+///
+/// Computed rather than hardcoded because the sections are variable-length, and a
+/// test that hardcoded them would start asserting about the wrong bytes the first
+/// time `valid_movie` gained a character.
+struct Layout {
+    glyphs: usize,
+    pairs: usize,
+    frames: usize,
+    bodies: usize,
+}
+
+fn layout(bytes: &[u8]) -> Layout {
+    let flags = u16::from_le_bytes([bytes[6], bytes[7]]);
+    let frame_count = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let glyph_count = u16::from_le_bytes([bytes[22], bytes[23]]) as usize;
+    let pair_count = u16::from_le_bytes([bytes[24], bytes[25]]) as usize;
+    let glyphs = HEADER_SIZE;
+    let pairs = glyphs + glyph_count * GLYPH_SIZE;
+    let palette = pairs + pair_count * PAIR_SIZE;
+    let frames = palette + if flags & FLAG_PALETTE != 0 { PALETTE_SIZE } else { 0 };
+    Layout { glyphs, pairs, frames, bodies: frames + frame_count * FRAME_SIZE }
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +197,10 @@ fn a_gzip_file_is_not_mistaken_for_ours() {
 
 #[test]
 fn unsupported_version() {
-    for version in [0u16, 2, 99, u16::MAX] {
+    // 1 included deliberately: version 1 files exist on the author's machine and
+    // must be refused by name rather than misread, even though no release ever
+    // carried them. See docs/compatibility.md.
+    for version in [0u16, 1, 3, 99, u16::MAX] {
         let mut bytes = valid_bytes();
         put_u16(&mut bytes, 4, version);
         assert_eq!(
@@ -232,6 +263,24 @@ fn counts_that_do_not_add_up() {
     // sizes rather than trusting them.
     let mut bytes = valid_bytes();
     put_u32(&mut bytes, 12, 3); // claim three frames in a two-frame file
+    refresh_crc(&mut bytes);
+    let result = decode(&bytes);
+    assert!(
+        matches!(
+            result,
+            Err(DecodeError::LayoutMismatch { .. } | DecodeError::FrameBodyOutOfRange { .. })
+        ),
+        "a frame count the file cannot hold must be rejected, got {result:?}"
+    );
+}
+
+#[test]
+fn a_file_that_is_all_header_and_no_sections() {
+    // The other half of the layout check: counts that are individually plausible
+    // and jointly larger than the file. Caught before a byte is read for meaning.
+    let mut bytes = valid_bytes();
+    put_u16(&mut bytes, 22, limits::MAX_TABLE); // 256 glyphs in a 3-glyph file
+    refresh_crc(&mut bytes);
     let result = decode(&bytes);
     assert!(
         matches!(result, Err(DecodeError::LayoutMismatch { .. })),
@@ -240,16 +289,121 @@ fn counts_that_do_not_add_up() {
 }
 
 #[test]
-fn op_count_overflow_is_caught_arithmetically() {
-    // u32::MAX ops times 12 bytes overflows a 32-bit size. The computation is done
+fn a_run_count_that_overflows_is_caught_arithmetically() {
+    // u32::MAX runs times 8 bytes overflows a 32-bit size. Every length is computed
     // in u64 precisely so this is a clean rejection rather than a wrap.
     let mut bytes = valid_bytes();
-    put_u32(&mut bytes, 24, u32::MAX);
+    let at = layout(&bytes).frames;
+    put_u32(&mut bytes, at + 4, u32::MAX);
+    refresh_crc(&mut bytes);
     let result = decode(&bytes);
     assert!(
-        matches!(result, Err(DecodeError::LayoutMismatch { .. })),
-        "expected LayoutMismatch, got {result:?}"
+        matches!(result, Err(DecodeError::FrameBodyOutOfRange { frame: 0 })),
+        "expected FrameBodyOutOfRange, got {result:?}"
     );
+}
+
+#[test]
+fn a_table_size_outside_what_one_byte_can_index() {
+    // The glyph and colour pair tables are indexed by a single byte, so 0 entries
+    // is a movie that cannot be drawn and 257 is one that cannot be addressed.
+    for (offset, what) in [(22usize, "glyph"), (24, "colour pair")] {
+        for got in [0u16, limits::MAX_TABLE + 1, u16::MAX] {
+            let mut bytes = valid_bytes();
+            put_u16(&mut bytes, offset, got);
+            refresh_crc(&mut bytes);
+            assert_eq!(
+                decode(&bytes),
+                Err(DecodeError::BadTable { what, got }),
+                "{what} table of {got} must be rejected"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_glyph_table_that_is_not_ascending() {
+    // Required so a file has one encoding rather than many, and so a duplicate
+    // entry cannot hide a character from the glyph audit by pointing two indices
+    // at it.
+    let mut bytes = valid_bytes();
+    let at = layout(&bytes).glyphs;
+    let first = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    put_u32(&mut bytes, at + GLYPH_SIZE, first); // a duplicate of entry 0
+    refresh_crc(&mut bytes);
+    assert_eq!(decode(&bytes), Err(DecodeError::GlyphTableUnordered { index: 1 }));
+}
+
+#[test]
+fn a_frame_kind_this_build_does_not_know() {
+    let mut bytes = valid_bytes();
+    let at = layout(&bytes).frames;
+    bytes[at + 2] = 7;
+    refresh_crc(&mut bytes);
+    assert_eq!(decode(&bytes), Err(DecodeError::BadFrameKind { frame: 0, got: 7 }));
+}
+
+#[test]
+fn a_dense_frame_that_is_not_the_whole_canvas() {
+    // A dense body carries no cell indices: the cells are its order. A count that
+    // is not the canvas has no reading at all, so it is refused rather than
+    // treated as a prefix.
+    let mut bytes = valid_bytes();
+    let at = layout(&bytes).frames;
+    bytes[at + 2] = 0; // kind: dense
+    refresh_crc(&mut bytes);
+    let result = decode(&bytes);
+    assert!(
+        matches!(result, Err(DecodeError::DenseNotCanvas { frame: 0, cells: 8, .. })),
+        "expected DenseNotCanvas, got {result:?}"
+    );
+}
+
+#[test]
+fn an_index_the_table_does_not_have() {
+    for (offset, what) in [(6usize, "glyph"), (7, "colour pair")] {
+        let mut bytes = valid_bytes();
+        let at = layout(&bytes).bodies;
+        bytes[at + offset] = 200;
+        refresh_crc(&mut bytes);
+        let result = decode(&bytes);
+        assert!(
+            matches!(result, Err(DecodeError::IndexOutOfTable { what: w, got: 200, .. }) if w == what),
+            "expected IndexOutOfTable for {what}, got {result:?}"
+        );
+    }
+}
+
+#[test]
+fn runs_that_do_not_ascend() {
+    // This is not tidiness. Ascending, disjoint runs are what bound a frame to one
+    // canvas's worth of ops without reading the whole body first, which is what
+    // keeps the allocation bound derivable before allocating.
+    let movie = Movie {
+        columns: 4,
+        lines: 2,
+        palette: Palette::Ansi16,
+        scaling: Scaling::Auto,
+        looping: false,
+        palette_rgb: None,
+        frames: vec![Frame { delay_ms: 0, op_start: 0, op_count: 2 }],
+        ops: vec![Op { cell: 4, ch: 'a', fg: 7, bg: 0 }, Op { cell: 0, ch: 'b', fg: 7, bg: 0 }],
+    };
+    // The encoder does not reorder its input, so a movie whose ops descend produces
+    // a file the decoder refuses. That is the contract: an encoder that silently
+    // repaired this would hide the bug in whatever built the movie.
+    assert_eq!(decode(&encode(&movie)), Err(DecodeError::RunsUnordered { frame: 0, run: 1 }));
+}
+
+#[test]
+fn a_flag_bit_this_build_does_not_know() {
+    // Rejected rather than ignored, for the reason an unknown scaling mode is: the
+    // bit means something to whoever set it, and guessing draws somebody's art in
+    // a way they did not ask for.
+    let mut bytes = valid_bytes();
+    put_u16(&mut bytes, 6, 0xFFFF);
+    refresh_crc(&mut bytes);
+    assert_eq!(decode(&bytes), Err(DecodeError::UnknownFlags { got: 0xFFFF }));
 }
 
 #[test]
@@ -262,9 +416,10 @@ fn unknown_palette() {
 
 #[test]
 fn reserved_header_bytes_must_be_zero() {
-    // Byte 21 was one of these and is now `scaling`, which is the relaxation this
-    // strictness was for. 22 and 23 are still held.
-    for offset in 22..24 {
+    // Byte 21 was one of these and is now `scaling`; 22 to 25 were and are now the
+    // two table counts. That is the relaxation this strictness was for, twice.
+    // 26 and 27 are what is left.
+    for offset in 26..28 {
         let mut bytes = valid_bytes();
         bytes[offset] = 1;
         refresh_crc(&mut bytes);
@@ -330,72 +485,81 @@ fn crc_mismatch_is_reported_as_such() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn frame_ops_past_the_end() {
+fn a_frame_body_past_the_end() {
     let mut bytes = valid_bytes();
-    put_u16(&mut bytes, HEADER_SIZE + 2, 99); // first frame claims 99 ops
+    let at = layout(&bytes).frames;
+    put_u32(&mut bytes, at + 4, 99); // first frame claims 99 runs
     refresh_crc(&mut bytes);
-    assert_eq!(
-        decode(&bytes),
-        Err(DecodeError::FrameOpsOutOfRange { frame: 0, start: 0, count: 99 })
+    assert_eq!(decode(&bytes), Err(DecodeError::FrameBodyOutOfRange { frame: 0 }));
+}
+
+#[test]
+fn a_run_addressing_cells_outside_the_canvas() {
+    let movie = valid_movie();
+    let cells = u32::from(movie.columns) * u32::from(movie.lines);
+
+    for (bad_cell, label) in [(cells, "one past the end"), (u32::MAX, "absurd")] {
+        let mut bytes = valid_bytes();
+        let at = layout(&bytes).bodies;
+        put_u32(&mut bytes, at, bad_cell);
+        refresh_crc(&mut bytes);
+        let result = decode(&bytes);
+        assert!(
+            matches!(
+                result,
+                Err(DecodeError::RunOutOfRange { frame: 0, run: 0, cell, cells: c, .. })
+                    if cell == bad_cell && c == cells
+            ),
+            "a cell index {label} must be rejected at load, got {result:?}"
+        );
+    }
+}
+
+#[test]
+fn a_run_of_no_cells() {
+    // Length zero is not an empty run, it is a run that says nothing. Allowing it
+    // would give a frame two encodings and give a hostile file a way to pad.
+    let mut bytes = valid_bytes();
+    let at = layout(&bytes).bodies;
+    put_u16(&mut bytes, at + 4, 0);
+    refresh_crc(&mut bytes);
+    let result = decode(&bytes);
+    assert!(
+        matches!(result, Err(DecodeError::RunOutOfRange { frame: 0, run: 0, length: 0, .. })),
+        "expected RunOutOfRange, got {result:?}"
     );
 }
 
 #[test]
-fn frame_op_start_past_the_end() {
-    let mut bytes = valid_bytes();
-    put_u32(&mut bytes, HEADER_SIZE + 4, u32::MAX);
-    refresh_crc(&mut bytes);
-    assert!(matches!(decode(&bytes), Err(DecodeError::FrameOpsOutOfRange { .. })));
-}
-
-#[test]
-fn op_addressing_a_cell_outside_the_canvas() {
-    let movie = valid_movie();
-    let cells = u32::from(movie.columns) * u32::from(movie.lines);
-    let op_table = HEADER_SIZE + movie.frames.len() * FRAME_SIZE;
-
-    for (bad_cell, label) in [(cells, "one past the end"), (u32::MAX, "absurd")] {
-        let mut bytes = valid_bytes();
-        put_u32(&mut bytes, op_table, bad_cell);
-        refresh_crc(&mut bytes);
-        assert_eq!(
-            decode(&bytes),
-            Err(DecodeError::CellOutOfRange { op: 0, cell: bad_cell, cells }),
-            "a cell index {label} must be rejected at load"
-        );
-    }
-}
-
-#[test]
-fn op_with_an_invalid_codepoint() {
-    let op_table = HEADER_SIZE + valid_movie().frames.len() * FRAME_SIZE;
+fn a_glyph_with_an_invalid_codepoint() {
     // A UTF-16 surrogate and a value beyond the Unicode range. Neither is a char,
     // and converting without checking would be undefined behaviour.
     for bad in [0xD800u32, 0x11_0000, u32::MAX] {
         let mut bytes = valid_bytes();
-        put_u32(&mut bytes, op_table + 4, bad);
+        let at = layout(&bytes).glyphs;
+        put_u32(&mut bytes, at, bad);
         refresh_crc(&mut bytes);
-        assert_eq!(
-            decode(&bytes),
-            Err(DecodeError::BadCodepoint { op: 0, value: bad }),
-            "codepoint {bad:#x} must be rejected"
+        let result = decode(&bytes);
+        assert!(
+            matches!(result, Err(DecodeError::BadCodepoint { value, .. }) if value == bad),
+            "codepoint {bad:#x} must be rejected, got {result:?}"
         );
     }
 }
 
 #[test]
-fn op_with_a_colour_the_palette_does_not_have() {
-    let op_table = HEADER_SIZE + valid_movie().frames.len() * FRAME_SIZE;
+fn a_colour_pair_the_palette_does_not_have() {
     // `valid_movie` is Ansi16, so anything above 15 is not a colour. Clamping would
     // show the wrong pixel and say nothing; masking would show a different wrong
     // pixel. The file is simply not well-formed.
-    for (offset, field) in [(8usize, "foreground"), (9, "background")] {
+    for (offset, field) in [(0usize, "foreground"), (1, "background")] {
         let mut bytes = valid_bytes();
-        bytes[op_table + offset] = 200;
+        let at = layout(&bytes).pairs;
+        bytes[at + offset] = 200;
         refresh_crc(&mut bytes);
         assert_eq!(
             decode(&bytes),
-            Err(DecodeError::ColourOutOfPalette { op: 0, value: 200, max: 15 }),
+            Err(DecodeError::ColourOutOfPalette { index: 0, value: 200, max: 15 }),
             "{field} 200 must be rejected in a 16-colour movie"
         );
     }
@@ -413,12 +577,58 @@ fn the_same_colour_is_fine_in_a_256_colour_movie() {
 }
 
 #[test]
-fn reserved_op_bytes_must_be_zero() {
-    let op_table = HEADER_SIZE + valid_movie().frames.len() * FRAME_SIZE;
+fn the_reserved_frame_table_byte_must_be_zero() {
     let mut bytes = valid_bytes();
-    put_u16(&mut bytes, op_table + 10, 1);
+    let at = layout(&bytes).frames;
+    bytes[at + 3] = 1;
     refresh_crc(&mut bytes);
-    assert_eq!(decode(&bytes), Err(DecodeError::ReservedNotZero { offset: op_table + 10 }));
+    assert_eq!(decode(&bytes), Err(DecodeError::ReservedNotZero { offset: at + 3 }));
+}
+
+#[test]
+fn a_movie_that_would_decode_to_more_ops_than_memory_is_bounded_at() {
+    // The check that replaces "the file is at most 16 MiB". A dense body is two
+    // bytes a cell and becomes twelve bytes of Op, so file size alone no longer
+    // bounds what a decoder can be made to allocate — this does, and it is the
+    // most important new check in version 2.
+    //
+    // Built by hand rather than through `encode`, because the point is a file that
+    // claims more than it should be allowed to and `encode` would not write one.
+    let (columns, lines) = (limits::MAX_COLUMNS, limits::MAX_LINES);
+    let cells = u32::from(columns) * u32::from(lines);
+    let frames = 2u32; // two full canvases is just over MAX_OPS
+    assert!(u64::from(frames) * u64::from(cells) > u64::from(limits::MAX_OPS));
+
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&u32::from(' ').to_le_bytes()); // one glyph
+    payload.extend_from_slice(&[7, 0]); // one colour pair
+    for _ in 0..frames {
+        payload.extend_from_slice(&0u16.to_le_bytes()); // delay
+        payload.push(0); // kind: dense
+        payload.push(0); // reserved
+        payload.extend_from_slice(&cells.to_le_bytes());
+    }
+    payload.resize(payload.len() + (cells as usize) * DENSE_SIZE * (frames as usize), 0);
+
+    let total = (HEADER_SIZE + payload.len()) as u32;
+    let mut bytes = Vec::with_capacity(total as usize);
+    bytes.extend_from_slice(b"RABA");
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&0u16.to_le_bytes()); // flags
+    bytes.extend_from_slice(&columns.to_le_bytes());
+    bytes.extend_from_slice(&lines.to_le_bytes());
+    bytes.extend_from_slice(&frames.to_le_bytes());
+    bytes.extend_from_slice(&total.to_le_bytes());
+    bytes.push(0); // palette: Ansi16
+    bytes.push(0); // scaling: auto
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // glyph_count
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // pair_count
+    bytes.extend_from_slice(&0u16.to_le_bytes()); // reserved
+    bytes.extend_from_slice(&crc32(&payload).to_le_bytes());
+    bytes.extend_from_slice(&payload);
+
+    assert!(total <= limits::MAX_FILE_SIZE, "the file itself is within the size limit");
+    assert_eq!(decode(&bytes), Err(DecodeError::TooManyOps { frame: 1 }));
 }
 
 // ---------------------------------------------------------------------------
@@ -476,12 +686,13 @@ fn a_header_claiming_a_huge_file_allocates_nothing() {
     // describes a 16 MiB file must be rejected on the size claim alone.
     let mut bytes = vec![0u8; HEADER_SIZE];
     bytes[0..4].copy_from_slice(b"RABA");
-    put_u16(&mut bytes, 4, 1);
+    put_u16(&mut bytes, 4, 2);
     put_u16(&mut bytes, 8, 100);
     put_u16(&mut bytes, 10, 50);
     put_u32(&mut bytes, 12, 60_000);
     put_u32(&mut bytes, 16, limits::MAX_FILE_SIZE);
-    put_u32(&mut bytes, 24, 1_000_000);
+    put_u16(&mut bytes, 22, 200);
+    put_u16(&mut bytes, 24, 200);
     assert_eq!(
         decode(&bytes),
         Err(DecodeError::SizeMismatch { declared: limits::MAX_FILE_SIZE, actual: HEADER_SIZE })
@@ -506,6 +717,7 @@ fn round_trip_single_frame_non_looping() {
         palette: Palette::Xterm256,
         scaling: Scaling::Auto,
         looping: false,
+        palette_rgb: None,
         frames: vec![Frame { delay_ms: u16::MAX, op_start: 0, op_count: 1 }],
         ops: vec![Op { cell: 0, ch: '█', fg: 255, bg: 0 }],
     };
@@ -522,6 +734,7 @@ fn round_trip_frame_with_no_ops() {
         palette: Palette::Ansi16,
         scaling: Scaling::Auto,
         looping: true,
+        palette_rgb: None,
         frames: vec![
             Frame { delay_ms: 50, op_start: 0, op_count: 1 },
             Frame { delay_ms: 50, op_start: 1, op_count: 0 },
@@ -537,7 +750,13 @@ fn round_trip_frame_with_no_ops() {
 fn encodes_sizes_the_decoder_agrees_with() {
     let movie = valid_movie();
     let bytes = encode(&movie);
-    let expected = HEADER_SIZE + movie.frames.len() * FRAME_SIZE + movie.ops.len() * OP_SIZE;
+    // Three ops of three distinct characters and three distinct colour pairs, none
+    // of them adjacent, so every frame takes the run form and nothing merges.
+    let expected = HEADER_SIZE
+        + 3 * GLYPH_SIZE
+        + 3 * PAIR_SIZE
+        + movie.frames.len() * FRAME_SIZE
+        + movie.ops.len() * RUN_SIZE;
     assert_eq!(bytes.len(), expected);
     assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize, expected);
 }
@@ -570,24 +789,38 @@ fn every_reason_a_file_is_refused_says_what_was_wrong_and_what_was_expected() {
         (E::BadPalette { got: 9 }, vec!["9".to_owned(), "palette".to_owned()]),
         (E::BadScaling { got: 9 }, vec!["9".to_owned(), "scaling".to_owned()]),
         (
-            E::ColourOutOfPalette { op: 3, value: 200, max: 15 },
+            E::ColourOutOfPalette { index: 3, value: 200, max: 15 },
             vec!["3".to_owned(), "200".to_owned(), "15".to_owned()],
         ),
-        (E::ReservedNotZero { offset: 22 }, vec!["22".to_owned(), "reserved".to_owned()]),
+        (E::ReservedNotZero { offset: 26 }, vec!["26".to_owned(), "reserved".to_owned()]),
         (E::LayoutMismatch { declared: 80, computed: 96 }, vec!["80".to_owned(), "96".to_owned()]),
         (
             E::CrcMismatch { declared: 0xdead_beef, computed: 0x0bad_f00d },
             vec!["0xdeadbeef".to_owned(), "0x0badf00d".to_owned()],
         ),
         (
-            E::FrameOpsOutOfRange { frame: 2, start: 10, count: 5 },
-            vec!["2".to_owned(), "10".to_owned(), "5".to_owned()],
+            E::BadTable { what: "glyph", got: 0 },
+            vec!["glyph".to_owned(), "0".to_owned(), "256".to_owned()],
         ),
+        (E::GlyphTableUnordered { index: 4 }, vec!["4".to_owned(), "glyph table".to_owned()]),
+        (E::BadFrameKind { frame: 2, got: 7 }, vec!["2".to_owned(), "7".to_owned()]),
         (
-            E::CellOutOfRange { op: 4, cell: 900, cells: 200 },
-            vec!["4".to_owned(), "900".to_owned(), "200".to_owned()],
+            E::DenseNotCanvas { frame: 1, got: 10, cells: 200 },
+            vec!["1".to_owned(), "10".to_owned(), "200".to_owned()],
         ),
-        (E::BadCodepoint { op: 1, value: 0xd800 }, vec!["1".to_owned(), "0xd800".to_owned()]),
+        (E::FrameBodyOutOfRange { frame: 2 }, vec!["2".to_owned(), "past the end".to_owned()]),
+        (
+            E::RunOutOfRange { frame: 1, run: 4, cell: 900, length: 3, cells: 200 },
+            vec!["1".to_owned(), "4".to_owned(), "900".to_owned(), "200".to_owned()],
+        ),
+        (E::RunsUnordered { frame: 1, run: 4 }, vec!["1".to_owned(), "4".to_owned()]),
+        (
+            E::IndexOutOfTable { what: "glyph", frame: 1, got: 200, len: 12 },
+            vec!["glyph".to_owned(), "1".to_owned(), "200".to_owned(), "12".to_owned()],
+        ),
+        (E::TooManyOps { frame: 3 }, vec!["3".to_owned()]),
+        (E::BadCodepoint { index: 1, value: 0xd800 }, vec!["1".to_owned(), "0xd800".to_owned()]),
+        (E::UnknownFlags { got: 0x0040 }, vec!["0x0040".to_owned(), "flags".to_owned()]),
     ];
 
     for (error, wanted) in cases {

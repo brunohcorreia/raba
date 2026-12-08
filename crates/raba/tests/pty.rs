@@ -141,6 +141,7 @@ fn movie_from(grids: &[Grid]) -> Movie {
         palette: first.palette(),
         scaling: raba_core::Scaling::Crop,
         looping: false,
+        palette_rgb: None,
         frames,
         ops,
     }

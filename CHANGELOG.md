@@ -45,6 +45,20 @@ control protocol have version numbers of their own — see
 
 ### Changed
 
+- **The `.raba` format is version 2, and a theme is six times smaller.** Version 1
+  spent twelve bytes on every cell drawn: a `u32` cell index, a `u32` codepoint, two
+  colour bytes and two reserved. Measured across the fifty-one themes here, the
+  richest of them uses 50 distinct characters and 6 distinct colour pairs — so
+  thirty-two bits addressed fifty values and sixteen bits of colour addressed six.
+  A movie now carries a glyph table and a colour pair table and each cell carries a
+  one-byte index into each, and a frame is written either dense, as two bytes a cell
+  with no indices at all, or as runs of identical cells, whichever is smaller. The
+  themes went from 476,640 bytes to 78,704. Nothing here is compression and the
+  parser still has no dependencies; the bound on memory moved from the file size to
+  an explicit ceiling on decoded cells, which is what a dense body being two bytes
+  and twelve bytes at once requires. The header also gained room for sixteen RGB
+  triples, so a theme can bring its own palette without another version. See
+  [docs/format.md](docs/format.md).
 - **The minimum Rust version is 1.75, down from 1.85, and it was measured.** The
   old pin was a stable release's number rather than anything the code needed; the
   real constraint was `toml` 1, whose own dependencies require edition 2024 and so

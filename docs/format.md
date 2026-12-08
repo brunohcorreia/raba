@@ -15,8 +15,9 @@ RABA has its own animation format and depends on no external program at runtime.
 | memory | unknown until decompressed | known from the header |
 | hostile input | a gzip bomb is an OOM at boot | structurally impossible |
 | static logo + spinner | every frame stores every cell | deltas |
-| parser | JSON + inflate (a dependency) | ~150 lines, no dependencies |
+| parser | JSON + inflate (a dependency) | ~300 lines, no dependencies |
 | stability | changed between v7 and v8 | ours |
+| size, `themes/arch` | 768 bytes | 1,640 bytes |
 
 The hostile-input row is the decisive one. A corrupt or hostile `.dur` can decompress
 to gigabytes; early in boot, as root, with no swap, that is an unbootable machine. A
@@ -25,6 +26,14 @@ allocation cannot express that failure.
 
 Stability is the second. Tracking both Durdraw's format version and whatever a display
 manager accepts is a maintenance cost with no return at run time.
+
+Size is the one row `.dur` still wins, and it is worth being honest about how much.
+A `.dur` is gzipped, so it will always beat an uncompressed format on art with any
+redundancy in it — the question is only by how much, and whether the gap buys
+anything. Under version 1 the gap was **12x** and the answer was no; version 2 took
+it to roughly **2x**, which is what decompression costs when decompression is the
+thing you are not willing to do early in boot. See
+[the measurements below](#why-indices-and-two-kinds-of-frame).
 
 ## What goes in
 
@@ -121,35 +130,93 @@ machine stops booting.
 
 ## Sketch
 
-Little-endian throughout. A 32-byte header, a frame table, then cell operations.
+Little-endian throughout. A 32-byte header, two small tables, a frame table, then
+the frames themselves.
 
 ```
 header, 32 bytes
   0   magic           "RABA"           4
-  4   version         u16              2
-  6   flags           u16              2    bit 0: loop
+  4   version         u16              2    = 2
+  6   flags           u16              2    bit 0: loop, bit 1: a palette follows
   8   columns         u16              2
  10   lines           u16              2
  12   frame_count     u32              4
  16   total_bytes     u32              4    must equal the file length
  20   palette         u8               1    0 = ANSI 16, 1 = xterm-256
  21   scaling         u8               1    0 = auto, 1 = resample, 2 = crop
- 22   reserved        u8 x2            2    must be zero
- 24   op_count        u32              4    total across all frames
+ 22   glyph_count     u16              2    distinct codepoints, 1..=256
+ 24   pair_count      u16              2    distinct colour pairs, 1..=256
+ 26   reserved        u16              2    must be zero
  28   crc32           u32              4    over everything after the header
+
+glyph table, glyph_count entries of 4 bytes
+  0   codepoint       u32              4    strictly ascending
+
+colour pair table, pair_count entries of 2 bytes
+  0   fg              u8               1
+  1   bg              u8               1
+
+palette table, 48 bytes, only when flags bit 1 is set
+      sixteen entries of r, g, b
 
 frame table, frame_count entries of 8 bytes
   0   delay_ms        u16              2    0 means use the movie frame rate
-  2   op_count        u16              2
-  4   op_start        u32              4    index into the op array
+  2   kind            u8               1    0 = dense, 1 = runs
+  3   reserved        u8               1    must be zero
+  4   count           u32              4    dense: the cell count; runs: how many
 
-op, 12 bytes
-  0   cell            u32              4    line * columns + column
-  4   codepoint       u32              4
-  8   fg              u8               1
-  9   bg              u8               1
- 10   reserved        u16              2    must be zero
+frame bodies, concatenated in frame order
+  dense, count entries of 2 bytes
+    0   glyph         u8               1    index into the glyph table
+    1   pair          u8               1    index into the colour pair table
+  runs, count entries of 8 bytes
+    0   cell          u32              4    line * columns + column
+    4   length        u16              2    consecutive cells, at least 1
+    6   glyph         u8               1
+    7   pair          u8               1
 ```
+
+### Why indices and two kinds of frame
+
+Version 1 spent twelve bytes on every cell: a `u32` cell index, a `u32` codepoint,
+two colour bytes and two reserved. Counted over the fifty-one themes in this
+repository, the richest of them uses **50 distinct characters** and **6 distinct
+colour pairs**. Thirty-two bits were addressing fifty values and sixteen bits of
+colour were addressing six, on every cell, and the themes came to 476 KB.
+
+An index into a per-movie table costs one byte. A frame that covers the whole
+canvas then needs no cell index at all, because the cells are its order — that is
+the dense form, two bytes a cell. A frame that changes a handful of cells keeps an
+index and gains a run length, which is what a logo's blank margins and solid blocks
+are made of. The encoder writes whichever is smaller for each frame.
+
+| | version 1 | version 2 | |
+|---|---|---|---|
+| `themes/arch.raba` | 9,424 | 1,640 | 5.7x |
+| `themes/void.raba` | 10,900 | 2,094 | 5.2x |
+| all 51 themes | 476,640 | **78,704** | **6.06x** |
+
+Nothing here is compression. Every length is still stated before the bytes it
+describes, still checked in `u64` before anything is allocated, and the parser still
+has no dependencies.
+
+The arithmetic also prices the art. A detailed 200x60 picture cost 144,000 bytes a
+frame under version 1 and costs 24,000 as a dense frame, which is the difference
+between raster import being affordable and not.
+
+### The palette
+
+Sixteen RGB triples a theme wants the console to use, carried in the file rather
+than in `raba.conf`.
+
+A console lets a program redefine its palette for one virtual terminal with
+`ESC ] P n rrggbb` (`console_codes(4)`), so a theme gets *its own* sixteen colours
+rather than more of them. Keeping them here means they travel into an initramfs
+with the art — no second file for a hook to copy, and no way for the two to
+disagree. It also means the boot binary parses nothing: the escape is already
+hexadecimal and these are already bytes. Recipes are written in hex (`#1e1e2e`) and
+`raba-gen` converts at build time, which is what keeps a float parser away from the
+boot path.
 
 ### scaling
 
@@ -190,16 +257,34 @@ The order is the design, not an implementation detail:
 1. at least 32 bytes
 2. magic, then version
 3. `total_bytes` against the real file length, and against the 16 MiB ceiling
-4. canvas, frame count and palette against their ceilings; scaling known; reserved fields zero
-5. **the layout arithmetic** — do the declared counts add up to the declared size?
+4. canvas, frame count, table sizes and palette against their ceilings; scaling
+   known; flags known; reserved fields zero
+5. **the fixed sections** — do the two tables, the optional palette and the frame
+   table fit inside the declared size?
 6. CRC over the payload
-7. *only now* allocate, then check every frame's op range, and for every op: its cell
-   against the canvas, its codepoint against Unicode, and its colours against the
-   declared palette
+7. the glyph table, strictly ascending and every entry a character; the colour pair
+   table, every index inside the declared palette
+8. **the frame table**, where each body's size is derived from its kind and count,
+   and the running total must land exactly on `total_bytes`
+9. *only now* expand the frames, one at a time: every run ascending, disjoint and
+   inside the canvas, every index inside its table, and the op total checked against
+   [`MAX_OPS`] before each frame is added
 
-Steps 1–6 use 32 bytes and some arithmetic in `u64`. Nothing is allocated on a file that
-is going to be rejected, which is the property that makes the gzip-bomb class of failure
-inexpressible here.
+Steps 1–6 use 32 bytes and some arithmetic in `u64`. Nothing is allocated on a file
+that is going to be rejected, which is the property that makes the gzip-bomb class
+of failure inexpressible here.
+
+### What bounds memory
+
+Version 1 got this for free: ops were twelve bytes in the file and twelve bytes in
+memory, so capping the file capped the allocation. A dense body is two bytes a cell
+and becomes twelve bytes of `Op`, so file size alone no longer bounds anything.
+
+The bound is therefore stated on the decoded side. `limits::MAX_OPS` is exactly the
+number of ops a version 1 file of the maximum size could have carried, and the
+decoder counts as it expands and stops there. One frame is bounded separately, by
+the rule that runs ascend and do not overlap — which is why that rule is enforced
+rather than assumed, and why the encoder refuses to reorder its input to satisfy it.
 
 After decoding, every op's `cell` is inside the canvas, every frame's op range is inside
 the op array, and every colour index exists in the palette. The renderer relies on all
@@ -220,10 +305,11 @@ periodic keyframe so a renderer can start mid-stream.
 
 The Linux console gives 16 foreground colours and 8 usable background colours — the high
 background bit historically drives blink, not brightness. A byte each is more than the
-console needs, and it keeps the op at 12 bytes with clean alignment, which matters more
-than the two bits it would save. `raba-gen` downsamples 256-colour art at build time so
-the runtime never carries a palette it cannot display; `palette = 1` exists for preview
-in a capable terminal.
+console needs, and it is what the colour pair *table* holds; the cells themselves carry
+a one-byte index into that table, so the generosity costs two bytes per distinct pair in
+the whole movie rather than two bytes per cell. `raba-gen` downsamples 256-colour art at
+build time so the runtime never carries a palette it cannot display; `palette = 1` exists
+for preview in a capable terminal. See [colours.md](colours.md).
 
 ## What this buys
 
@@ -234,10 +320,13 @@ in a capable terminal.
 - The gzip bomb failure mode is gone, not mitigated.
 - The format is ours, so an upstream release cannot break a boot.
 - A fuzz target over a fixed-layout binary format reaches meaningful coverage quickly.
+- A theme carries its own sixteen colours, which no interchange format has a field for.
 
 ## What this costs
 
 - A converter to maintain per source format.
+- Roughly twice the bytes of the same animation gzipped, which is the price of not
+  decompressing anything early in boot.
 - No existing editor writes `.raba` directly. `raba-gen convert` is the answer, and
   `raba --preview` closes the loop.
 - One more thing to document and version.

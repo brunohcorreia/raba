@@ -213,6 +213,7 @@ pub fn delta_encode(grids: &[Grid], spec: &Spec) -> Movie {
         // grids has no way to know what they mean.
         scaling: Scaling::Auto,
         looping: true,
+        palette_rgb: None,
         frames,
         ops,
     }
