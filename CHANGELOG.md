@@ -28,6 +28,18 @@ control protocol have version numbers of their own — see
 - **`raba-gen --check` prints a theme's palette** when it carries one, in the two
   groups the attribute byte creates: the eight slots a background can reach, and
   the eight that are foreground-only.
+- **A benchmark against Plymouth**, run with `scripts/benchmark.sh`. One machine,
+  a no-splash baseline in every run, interleaved repetitions, and medians with
+  their ranges — the rules are in [docs/benchmark.md](docs/benchmark.md) and come
+  before the results, because the README's claim that Plymouth's reputation is
+  partly a measurement artefact has to be held to the standard it implies. The
+  size figure is the one that does not depend on a boot: RABA adds 292 KiB to an
+  initramfs where Plymouth adds 3.39 MiB. On timing, RABA draws first and both
+  splashes' effect on total boot time overlaps the baseline, so neither is
+  reported as costing anything. The document also records what the method cannot
+  do — the start time is a file's mtime and not a frame on screen, only Plymouth
+  gets a memory figure, and the case RABA exists for is a slow GPU driver that
+  QEMU cannot reproduce.
 
 - **The splash leaves the screen on init systems that are not systemd.**
   `raba-quit.service` had no counterpart, so everywhere else the splash revealed the

@@ -45,7 +45,8 @@ jobs:
           shellcheck --severity=warning \
             scripts/*.sh \
             packaging/tests/*.sh \
-            integration/tests/distro/*.sh
+            integration/tests/distro/*.sh \
+            integration/tests/bench/*.sh
       # The install hook is sourced by mkinitcpio's bash, and the runtime hook
       # is run by busybox ash; neither has a shebang shellcheck can trust.
       - run: shellcheck --severity=warning --shell=bash integration/mkinitcpio/install/raba
