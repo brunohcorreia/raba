@@ -199,7 +199,7 @@ pub fn delta_encode(grids: &[Grid], spec: &Spec) -> Movie {
         }
         frames.push(Frame {
             op_start: u32::try_from(start).unwrap_or(u32::MAX),
-            op_count: u16::try_from(ops.len().saturating_sub(start)).unwrap_or(u16::MAX),
+            op_count: u32::try_from(ops.len().saturating_sub(start)).unwrap_or(u32::MAX),
             delay_ms: spec.delay_ms,
         });
         previous = Some(grid);

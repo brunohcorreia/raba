@@ -290,7 +290,12 @@ pub struct Frame {
     /// Index of this frame's first op in [`Movie::ops`].
     pub op_start: u32,
     /// How many ops this frame has.
-    pub op_count: u16,
+    ///
+    /// A `u32` because a dense frame holds one op per cell and a canvas may be
+    /// 1024x1024. This was a `u16` until the width of the on-disk field was
+    /// widened for version 2 and this one was not, which silently discarded
+    /// every op past 65,535 in any frame larger than that.
+    pub op_count: u32,
 }
 
 /// A decoded animation.

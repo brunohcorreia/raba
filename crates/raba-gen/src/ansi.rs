@@ -469,7 +469,7 @@ fn to_movie(cells: &[Vec<Cell>], columns: u16, lines: u16) -> Movie {
         }
     }
     let frame =
-        Frame { delay_ms: 0, op_count: u16::try_from(ops.len()).unwrap_or(u16::MAX), op_start: 0 };
+        Frame { delay_ms: 0, op_count: u32::try_from(ops.len()).unwrap_or(u32::MAX), op_start: 0 };
     Movie {
         columns,
         lines,

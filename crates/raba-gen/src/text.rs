@@ -138,7 +138,7 @@ pub fn parse(bytes: &[u8], options: &Options) -> Result<Imported, TextError> {
     let palette =
         if options.fg > 15 || options.bg > 15 { Palette::Xterm256 } else { Palette::Ansi16 };
     let frame =
-        Frame { delay_ms: 0, op_count: u16::try_from(ops.len()).unwrap_or(u16::MAX), op_start: 0 };
+        Frame { delay_ms: 0, op_count: u32::try_from(ops.len()).unwrap_or(u32::MAX), op_start: 0 };
     let movie = Movie {
         columns,
         lines,

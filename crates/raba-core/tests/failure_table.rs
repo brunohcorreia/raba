@@ -662,10 +662,21 @@ fn no_input_panics() {
             for op in &movie.ops {
                 assert!(op.cell < cells, "a decoded movie must never address outside its canvas");
             }
+            let mut covered = 0usize;
             for frame in &movie.frames {
                 let ops = movie.frame_ops(frame);
                 assert_eq!(ops.len(), frame.op_count as usize);
+                covered = covered.saturating_add(ops.len());
             }
+            // Every decoded op belongs to a frame. Asserting only the line above
+            // is what let a truncating `op_count` through: a frame that claims
+            // fewer ops than it produced still agrees with the slice it names,
+            // and the ops past the claim are simply never drawn.
+            assert_eq!(
+                covered,
+                movie.ops.len(),
+                "the frames must account for every op the decoder produced"
+            );
         }
     }
 }
@@ -838,4 +849,44 @@ fn every_reason_a_file_is_refused_says_what_was_wrong_and_what_was_expected() {
             "{error:?} says {said:?}, which is not a sentence"
         );
     }
+}
+
+/// A canvas with more cells than a `u16` can count survives the round trip whole.
+///
+/// `Frame::op_count` was a `u16` while the on-disk field it mirrors was widened to
+/// a `u32` for version 2. Nothing refused the mismatch: every op past 65,535 in a
+/// frame was dropped on the way in and on the way out, so a 300x300 picture lost
+/// its bottom 28% and both `raba-gen` and `raba --check` called the file fine.
+///
+/// 300x300 because it is the smallest round canvas that exceeds the old ceiling,
+/// and because a dense frame of it is 54 bytes once the glyph and pair tables have
+/// done their work — the bug was reachable from a file small enough to paste.
+#[test]
+fn a_canvas_larger_than_a_u16_keeps_every_cell() {
+    let columns: u16 = 300;
+    let lines: u16 = 300;
+    let cells = u32::from(columns) * u32::from(lines);
+    assert!(cells > u32::from(u16::MAX), "the canvas has to exceed the old ceiling");
+
+    let ops: Vec<Op> = (0..cells).map(|cell| Op { cell, ch: '#', fg: 7, bg: 0 }).collect();
+    let movie = Movie {
+        columns,
+        lines,
+        palette: Palette::Ansi16,
+        scaling: Scaling::Crop,
+        looping: false,
+        palette_rgb: None,
+        frames: vec![Frame { delay_ms: 0, op_start: 0, op_count: cells }],
+        ops,
+    };
+
+    let bytes = encode(&movie);
+    let back = decode(&bytes).expect("a full canvas is a valid movie");
+    assert_eq!(back.ops.len(), cells as usize, "every cell survives the round trip");
+    assert_eq!(back.frames[0].op_count, cells, "the frame claims every cell it holds");
+    assert_eq!(
+        back.frame_ops(&back.frames[0]).len(),
+        cells as usize,
+        "and the renderer is handed every cell"
+    );
 }

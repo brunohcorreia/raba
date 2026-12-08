@@ -42,7 +42,6 @@ pub enum DurError {
     EmptyCanvas,
     CanvasTooLarge { columns: u16, lines: u16 },
     TooManyFrames(usize),
-    FrameTooBig { frame: usize, ops: usize },
     ColourMapMismatch { frame: usize, got: usize, columns: u16, lines: u16 },
 }
 
@@ -72,12 +71,6 @@ impl fmt::Display for DurError {
             Self::TooManyFrames(n) => {
                 write!(f, "{n} frames; the format holds {}", limits::MAX_FRAMES)
             }
-            Self::FrameTooBig { frame, ops } => write!(
-                f,
-                "frame {frame} changes {ops} cells; one frame holds {} \
-                 (shrink the canvas; see docs/dur-support.md on size)",
-                u32::from(u16::MAX)
-            ),
             Self::ColourMapMismatch { frame, got, columns, lines } => write!(
                 f,
                 "frame {frame}: colour map is {got} wide, which is neither \
@@ -285,10 +278,6 @@ pub fn parse(bytes: &[u8]) -> Result<Imported, DurError> {
             });
         }
         let count = ops.len().saturating_sub(start);
-        if count > usize::from(u16::MAX) {
-            return Err(DurError::FrameTooBig { frame: index, ops: count });
-        }
-
         let delay = frame
             .delay
             .filter(|d| *d > 0.0)
@@ -296,7 +285,7 @@ pub fn parse(bytes: &[u8]) -> Result<Imported, DurError> {
 
         frames.push(Frame {
             op_start: u32::try_from(start).unwrap_or(u32::MAX),
-            op_count: u16::try_from(count).unwrap_or(u16::MAX),
+            op_count: u32::try_from(count).unwrap_or(u32::MAX),
             delay_ms: delay,
         });
         previous = Some(grid);

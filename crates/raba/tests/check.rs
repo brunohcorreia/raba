@@ -50,7 +50,7 @@ fn theme(scratch: &Scratch, name: &str) {
         frames: vec![raba_core::Frame {
             delay_ms: 10,
             op_start: 0,
-            op_count: u16::try_from(ops.len()).expect("a small frame"),
+            op_count: u32::try_from(ops.len()).expect("a small frame"),
         }],
         ops,
     };
@@ -336,7 +336,7 @@ fn theme_of(scratch: &Scratch, name: &str, ch: char) -> PathBuf {
         frames: vec![raba_core::Frame {
             delay_ms: 10,
             op_start: 0,
-            op_count: u16::try_from(ops.len()).expect("a small frame"),
+            op_count: u32::try_from(ops.len()).expect("a small frame"),
         }],
         ops,
     };

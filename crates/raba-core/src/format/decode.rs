@@ -493,7 +493,9 @@ pub fn decode(bytes: &[u8]) -> Result<Movie, DecodeError> {
         frames.push(Frame {
             delay_ms,
             op_start,
-            op_count: u16::try_from(produced).unwrap_or(u16::MAX),
+            // Cannot saturate: `produced` was checked against `MAX_OPS` above,
+            // and `MAX_OPS` is a `u32`.
+            op_count: u32::try_from(produced).unwrap_or(u32::MAX),
         });
     }
 

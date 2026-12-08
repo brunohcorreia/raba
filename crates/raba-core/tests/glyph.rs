@@ -20,7 +20,7 @@ fn movie_of(chars: &[char]) -> Movie {
         scaling: Scaling::Auto,
         looping: true,
         palette_rgb: None,
-        frames: vec![Frame { delay_ms: 100, op_start: 0, op_count: ops.len() as u16 }],
+        frames: vec![Frame { delay_ms: 100, op_start: 0, op_count: ops.len() as u32 }],
         ops,
     }
 }

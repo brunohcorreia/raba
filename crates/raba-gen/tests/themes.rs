@@ -164,7 +164,7 @@ fn every_theme_is_mostly_one_frame() {
     // spinner. If this grows, a theme has started costing a canvas per frame.
     for (path, movie) in built() {
         let canvas = u32::from(movie.columns) * u32::from(movie.lines);
-        assert_eq!(u32::from(movie.frames[0].op_count), canvas, "{}", path.display());
+        assert_eq!(movie.frames[0].op_count, canvas, "{}", path.display());
         for frame in &movie.frames[1..] {
             assert!(frame.op_count <= 4, "{}: {} ops in a frame", path.display(), frame.op_count);
         }

@@ -179,11 +179,7 @@ pub fn compose(
         }
 
         let op_count = u32::try_from(ops.len()).unwrap_or(u32::MAX).saturating_sub(op_start);
-        frames.push(Frame {
-            delay_ms,
-            op_start,
-            op_count: u16::try_from(op_count).unwrap_or(u16::MAX),
-        });
+        frames.push(Frame { delay_ms, op_start, op_count });
         previous = Some(current);
     }
 

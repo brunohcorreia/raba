@@ -23,7 +23,7 @@ fn movie_of(columns: u16, lines: u16, palette: Palette, cells: &[(u32, char, u8,
         frames: vec![Frame {
             delay_ms: 100,
             op_start: 0,
-            op_count: u16::try_from(ops.len()).unwrap(),
+            op_count: u32::try_from(ops.len()).unwrap(),
         }],
         ops,
     }

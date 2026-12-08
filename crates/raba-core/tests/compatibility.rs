@@ -63,7 +63,7 @@ fn every_frame_of_it_still_plays() {
     let cells = usize::from(movie.columns) * usize::from(movie.lines);
     for frame in &movie.frames {
         let start = usize::try_from(frame.op_start).expect("op_start fits");
-        let count = usize::from(frame.op_count);
+        let count = frame.op_count as usize;
         let ops = movie.ops.get(start..start + count).expect("a frame's ops are in range");
         for op in ops {
             assert!(

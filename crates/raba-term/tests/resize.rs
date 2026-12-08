@@ -60,7 +60,7 @@ fn movie() -> Movie {
             ops.push(Op { cell: u32::try_from(n).unwrap(), ch: cell.ch, fg: cell.fg, bg: cell.bg });
         }
     }
-    let first = Frame { delay_ms: 10, op_start: 0, op_count: u16::try_from(ops.len()).unwrap() };
+    let first = Frame { delay_ms: 10, op_start: 0, op_count: u32::try_from(ops.len()).unwrap() };
     let start = u32::try_from(ops.len()).unwrap();
     ops.push(Op { cell: 0, ch: '@', fg: 7, bg: 0 });
     let second = Frame { delay_ms: 10, op_start: start, op_count: 1 };

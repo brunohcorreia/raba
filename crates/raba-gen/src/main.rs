@@ -2,6 +2,7 @@
 //!
 //! The interface is `raba-gen`(1); the recipe schema is `raba-theme`(5).
 
+use raba_core::format::limits;
 use raba_core::glyph::{self, audit, Safety};
 use raba_core::Movie;
 use raba_gen::build::{build, spinners, Recipe};
@@ -209,7 +210,7 @@ fn build_command(args: &[String]) -> Result<(), String> {
         ));
     }
 
-    let bytes = raba_core::encode(&built.movie);
+    let bytes = encoded(&built.movie)?;
 
     // --preview replaces the write rather than following it, as raba-gen(1) says:
     // the point is to look at a theme without leaving an artifact behind.
@@ -502,7 +503,7 @@ fn convert_command(args: &[String]) -> Result<(), String> {
         );
     }
 
-    let bytes_out = raba_core::encode(movie);
+    let bytes_out = encoded(movie)?;
 
     if preview {
         let mut surface = raba_term::StdoutSurface::new();
@@ -643,7 +644,7 @@ fn generate_command(args: &[String]) -> Result<(), String> {
         return Err(format!("{}: generated characters a console cannot draw", kind.name()));
     }
 
-    let bytes = raba_core::encode(&movie);
+    let bytes = encoded(&movie)?;
 
     if preview {
         let mut surface = raba_term::StdoutSurface::new();
@@ -787,6 +788,27 @@ fn report_glyphs(movie: &Movie) -> usize {
         );
     }
     unsafe_count
+}
+
+/// Encode, after checking the one bound a built movie can exceed.
+///
+/// `raba_core::encode` is infallible by design and does not correct its input, so
+/// a movie with more cells than the format holds would be written out and then
+/// refused by every reader of it — at `--check` time, or at boot. The refusal
+/// belongs here, where the person who can shrink the canvas is standing.
+///
+/// One function for all three verbs on purpose: the per-frame version of this
+/// check existed in the `.dur` importer alone, and the other three importers
+/// silently discarded what it refused.
+fn encoded(movie: &Movie) -> Result<Vec<u8>, String> {
+    let ops = movie.ops.len();
+    if ops > limits::MAX_OPS as usize {
+        return Err(format!(
+            "{ops} cells; a .raba holds {} (shrink the canvas or the frame count)",
+            limits::MAX_OPS
+        ));
+    }
+    Ok(raba_core::encode(movie))
 }
 
 /// Keeps the built-in spinner table referenced from the binary, so a style added to

@@ -131,7 +131,7 @@ fn movie_from(grids: &[Grid]) -> Movie {
         frames.push(raba_core::Frame {
             delay_ms: 10,
             op_start: u32::try_from(start).unwrap(),
-            op_count: u16::try_from(ops.len() - start).unwrap(),
+            op_count: u32::try_from(ops.len() - start).unwrap(),
         });
         previous = Some(grid);
     }

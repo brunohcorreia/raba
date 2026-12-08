@@ -65,7 +65,7 @@ fn arb_movie() -> impl Strategy<Value = Movie> {
                         frames.push(Frame {
                             delay_ms: cuts[index].0,
                             op_start: start,
-                            op_count: (end - start) as u16,
+                            op_count: end - start,
                         });
                         start = end;
                     }
@@ -73,7 +73,7 @@ fn arb_movie() -> impl Strategy<Value = Movie> {
                         frames.push(Frame {
                             delay_ms: 0,
                             op_start: start,
-                            op_count: (op_count - start) as u16,
+                            op_count: op_count - start,
                         });
                     }
                     Movie {
@@ -112,7 +112,7 @@ fn arb_dense_movie() -> impl Strategy<Value = Movie> {
                         .map(|(index, &(ch, fg, bg))| Op { cell: index as u32, ch, fg, bg })
                         .collect();
                     let frames =
-                        vec![Frame { delay_ms: 100, op_start: 0, op_count: ops.len() as u16 }];
+                        vec![Frame { delay_ms: 100, op_start: 0, op_count: ops.len() as u32 }];
                     Movie {
                         columns,
                         lines,

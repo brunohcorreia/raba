@@ -17,7 +17,7 @@
 //!
 //! Constructed directly rather than provoked through the parsers. The parsers
 //! have their own tests next to this one; what is under test here is the
-//! wording, and reaching `FrameTooBig` through a real Durdraw file would be a
+//! wording, and provoking some of these through a real Durdraw file would be a
 //! test of gzip.
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -140,7 +140,6 @@ fn durdraw_refusals_say_which_part_of_the_file_this_converter_does_not_take() {
     says(&DurError::EmptyCanvas, &[]);
     says(&DurError::CanvasTooLarge { columns: 2000, lines: 3000 }, &["2000", "3000", "1024"]);
     says(&DurError::TooManyFrames(99_999), &["99999"]);
-    says(&DurError::FrameTooBig { frame: 4, ops: 900_000 }, &["4", "900000"]);
     says(
         &DurError::ColourMapMismatch { frame: 2, got: 30, columns: 10, lines: 4 },
         &["2", "30", "10", "4"],
