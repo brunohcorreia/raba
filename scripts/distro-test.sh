@@ -9,6 +9,7 @@
 #
 #   arch     the packages the PKGBUILD produces, with pacman -U, plus mkinitcpio
 #   debian   from source with the distribution's own cargo, plus initramfs-tools
+#   ubuntu   the same, on the LTS most packaging is done against, and on uutils
 #   fedora   from source with the distribution's own cargo, plus dracut
 #   alpine   from source, musl and OpenRC, started by the init system
 #   gentoo   from source with a toolchain emerged first, plus dracut
@@ -16,6 +17,13 @@
 # The source builds are a real question and not a formality: they say whether
 # somebody on that distribution can build RABA with what is in its repositories
 # today.
+#
+# Ubuntu is Debian's generator and Debian's init on a different userland: 26.04
+# LTS replaced GNU coreutils with uutils' Rust rewrite for everything except
+# `cp`, `mv` and `rm`. RABA's build-time hooks call `printf`, `mkdir -p`,
+# `dirname` and `cat`, and this is where those run on an implementation that is
+# not GNU and is not BSD. Its `cargo` is also the second real test of the
+# minimum Rust version, after Debian's.
 #
 # Alpine is not systemd, which is the whole reason it is here. The service
 # files for OpenRC, runit, s6 and dinit shipped for a year without ever being
@@ -35,7 +43,7 @@
 # and the payload are FAT filesystems made with mkfs.vfat, and QEMU runs as you.
 #
 # Usage:
-#   scripts/distro-test.sh [--distro arch|debian|fedora|alpine|gentoo] [--keep]
+#   scripts/distro-test.sh [--distro arch|debian|ubuntu|fedora|alpine|gentoo] [--keep]
 #   scripts/distro-test.sh --all          each of them in turn
 #   scripts/distro-test.sh --refresh      download the cloud image again
 #
@@ -57,7 +65,7 @@ while [ "$#" -gt 0 ]; do
             shift
             distros=("${1:-arch}")
             ;;
-        --all) distros=(arch debian fedora alpine gentoo) ;;
+        --all) distros=(arch debian ubuntu fedora alpine gentoo) ;;
         --keep) keep=1 ;;
         # Leave an installed disk behind for scripts/resilience.sh, which boots
         # one over and over — power cut at a chosen second, a sabotage case on a
@@ -347,6 +355,16 @@ one_distro() {
         debian)
             url="https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
             # Installs a toolchain from the network and builds the workspace.
+            timeout_seconds=2400
+            ;;
+        ubuntu)
+            # `releases/26.04/release/` and not `/current/`: the former is the
+            # published LTS, the latter follows whatever is newest and would
+            # change what this test means without the file changing.
+            url="https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-amd64.img"
+            # The cloud image is 3.5 GiB sparse and has little room left for a
+            # toolchain and a workspace build.
+            disk_size=12G
             timeout_seconds=2400
             ;;
         fedora)

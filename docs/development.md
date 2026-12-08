@@ -245,6 +245,7 @@ systems, real display manager handoff, Secure Boot and TPM behaviour.
 ```sh
 scripts/distro-test.sh                     # Arch: packages, mkinitcpio
 scripts/distro-test.sh --distro debian     # source build, initramfs-tools
+scripts/distro-test.sh --distro ubuntu     # the same, on uutils, on the LTS
 scripts/distro-test.sh --distro fedora     # source build, dracut
 scripts/distro-test.sh --distro alpine     # musl and OpenRC, started by the init
 scripts/distro-test.sh --distro gentoo     # source build with no toolchain present
@@ -257,15 +258,23 @@ scripts/distro-test.sh --keep              # leave the disks and frames behind
 |---|---|---|---|---|
 | Arch | the packages the PKGBUILD builds, `pacman -U` | mkinitcpio | systemd | does the package work |
 | Debian | `make all && make install`, with apt's cargo | initramfs-tools | systemd | can a Debian packager build it today |
+| Ubuntu | `make all && make install`, with apt's cargo | initramfs-tools | systemd | do the hooks work on a userland that is not GNU |
 | Fedora | `make all && make install`, with dnf's cargo | dracut | systemd | same question, dnf's answer |
 | Alpine | `make all && make install`, with apk's cargo | **none** | OpenRC | does the splash work where it cannot be in the image |
 | Gentoo | `make all && make install`, after emerging a toolchain | dracut | systemd | can it be built where no Rust is installed |
 
 The source builds are not a formality. They use the toolchain in each distribution's own
 repositories, so a `cargo` older than the MSRV shows up as a loud failure — which is
-exactly the finding worth having before promising anybody a package. Gentoo asks a
+exactly the finding worth having before promising anybody a package. Debian 13 and
+Ubuntu 26.04 LTS are the two that decide the number in `rust-version`; see
+[compatibility.md](compatibility.md), rule 9. Gentoo asks a
 further question, because its images carry no Rust at all: whether one can be obtained
 and used in a single unattended run.
+
+Ubuntu is Debian's generator and Debian's init on somebody else's coreutils: 26.04 LTS
+ships uutils' Rust rewrite for every command RABA's build-time hooks use except `cp`.
+It is the only machine in the suite where `printf`, `mkdir -p`, `dirname` and `cat` are
+not GNU and not BSD.
 
 Alpine has no initramfs column because `mkinitfs` has no hook, at build time or at boot
 time. A feature file can place the binary inside the image and nothing in the image will

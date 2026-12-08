@@ -37,6 +37,11 @@ control protocol have version numbers of their own — see
   it needs no root on the host. See [docs/chimera.md](docs/chimera.md) and
   [docs/void.md](docs/void.md). The second machine is Void: runit, dracut, glibc, and the
   last init system RABA shipped files for without ever having booted one.
+- **Tier 3b covers Ubuntu 26.04 LTS**, which is Debian's initramfs generator and
+  Debian's init on somebody else's coreutils: that release replaced GNU's with
+  uutils' Rust rewrite for every command RABA's build-time hooks use except `cp`.
+  It is also the second distribution whose own `cargo` decides the minimum Rust
+  version, after Debian's. See [docs/development.md](docs/development.md).
 
 ### Changed
 
