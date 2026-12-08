@@ -2,6 +2,11 @@
 /target/
 **/*.rs.bk
 *.pdb
+# Coverage counters. `scripts/coverage.sh` keeps its run in its own target
+# directory, but a test binary run by hand writes one next to the repository
+# root, and one of those reached a commit before this line existed.
+*.profraw
+*.profdata
 
 # Cargo.lock IS committed — this produces binaries, not a library.
 
