@@ -73,6 +73,13 @@ control protocol have version numbers of their own — see
   888 tests build and pass on 1.75.0, which is what Ubuntu 24.04 LTS ships and
   what it is supported with until 2029. See
   [docs/compatibility.md](docs/compatibility.md), rule 9.
+- **The Makefile separates installing from developing.** `make` built the whole
+  workspace, so anybody packaging RABA also compiled `raba-vmtest`, the QEMU test
+  harness, which is never installed and whose dependencies are nobody's business
+  at package time. The first half of the file now builds and installs exactly the
+  four binaries that ship; the second half holds the test tiers and the linters,
+  depends on nothing in the first, and is listed separately by `make help`. The
+  boot binary is byte-for-byte what it was.
 - **The AUR package declares `x86_64` only.** It also claimed `aarch64`, which no
   test tier has ever started. Nothing in RABA is x86-specific and the claim may
   well be true; it is removed because it was never checked, and

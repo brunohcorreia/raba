@@ -1,9 +1,17 @@
 # One description of where RABA's files go, so that the PKGBUILD, a .deb, an
 # .rpm and somebody doing it by hand cannot disagree about it.
 #
-#   make                 build the binaries, the themes and the man pages
-#   sudo make install    all three parts into /usr
-#   make install-raba DESTDIR=/tmp/stage   just the program, staged
+# The file has two halves, and they are for two different people.
+#
+#   Part 1, installing      what a packager or a person building from git runs.
+#                           Needs cargo, scdoc and a C linker, and nothing else.
+#   Part 2, development     what this repository's own work runs. Needs QEMU,
+#                           clippy, rustfmt and several gigabytes of
+#                           downloaded distribution images, by target.
+#
+# Part 1 never builds anything that is not installed, and never invokes anything
+# from Part 2. A packager who has only the first half's tools gets a working
+# `make && make install`; `make help` lists both halves.
 #
 # The three install targets match the three packages: the program, the art and
 # the authoring tool. See docs/packaging.md for why they are separate.
@@ -24,6 +32,12 @@ CARGO_FLAGS ?= --release
 TARGETDIR   ?= target/release
 SCDOC       ?= scdoc
 
+# The four binaries that get installed, and the only crates Part 1 compiles.
+# `raba-ctl` is a second binary of the `raba` crate; `raba-core` and `raba-term`
+# come in as their dependencies. Naming them is what keeps `crates/raba-vmtest`
+# — the QEMU harness, which is never shipped — out of a packager's build.
+SHIPPED_CRATES = -p raba -p raba-setup -p raba-gen
+
 INSTALL         = install
 INSTALL_PROGRAM = $(INSTALL) -Dm755
 INSTALL_DATA    = $(INSTALL) -Dm644
@@ -31,13 +45,42 @@ INSTALL_DATA    = $(INSTALL) -Dm644
 MANPAGES = man/raba.8 man/raba-setup.8 man/raba-ctl.1 man/raba.conf.5 \
            man/raba-gen.1 man/raba-theme.5
 
-.PHONY: all binaries themes manpages install install-raba install-themes \
-        install-gen install-pacman-hook check clean
+.PHONY: all help binaries themes manpages install install-raba install-themes \
+        install-gen install-pacman-hook clean \
+        dev check lint fmt fmt-check clippy \
+        vm-test image-test distro-test resilience rootfs-test coverage
 
 all: binaries themes manpages
 
+help:
+	@echo 'Installing:'
+	@echo '  make                   binaries, themes and man pages'
+	@echo '  sudo make install      all three packages into $(PREFIX)'
+	@echo '  make install-raba DESTDIR=/tmp/stage'
+	@echo '                         just the program, staged'
+	@echo '  make install-themes    just the logo art'
+	@echo '  make install-gen       just the authoring tool'
+	@echo '  make clean             drop build output, generated themes and man pages'
+	@echo
+	@echo 'Development:'
+	@echo '  make check             the host test suites (tiers 1 and 2)'
+	@echo '  make lint              clippy and rustfmt'
+	@echo '  make dev               build everything, including the QEMU harness'
+	@echo '  make vm-test           tier 3a: a real kernel in QEMU, about a second'
+	@echo '  make image-test        a real mkinitcpio image, booted'
+	@echo '  make distro-test       tier 3b: real distributions from cloud images'
+	@echo '  make rootfs-test       tier 3d: machines built from rootfs tarballs'
+	@echo '  make resilience        tier 3c: boot a machine RABA has been sabotaged on'
+	@echo '  make coverage          what the tests execute, line by line'
+	@echo
+	@echo 'See docs/development.md for what each tier is for and what it needs.'
+
+# ---------------------------------------------------------------------------
+# Part 1: building and installing
+# ---------------------------------------------------------------------------
+
 binaries:
-	$(CARGO) build $(CARGO_FLAGS)
+	$(CARGO) build $(CARGO_FLAGS) $(SHIPPED_CRATES)
 
 # Generated from their recipes, never committed: a stale .raba is a theme that
 # does not match the format the binary next to it reads.
@@ -52,9 +95,6 @@ man/%.5: man/%.5.scd
 	$(SCDOC) < $< > $@
 man/%.1: man/%.1.scd
 	$(SCDOC) < $< > $@
-
-check:
-	$(CARGO) test --workspace $(CARGO_FLAGS)
 
 install: install-raba install-themes install-gen
 
@@ -100,7 +140,8 @@ install-raba:
 	$(INSTALL_DATA) LICENSE   $(DESTDIR)$(DATADIR)/licenses/raba/LICENSE
 	$(INSTALL_DATA) README.md $(DESTDIR)$(DATADIR)/doc/raba/README.md
 	@for doc in docs/integration.md docs/luks.md docs/secure-boot.md docs/security.md \
-	            docs/troubleshooting.md docs/compatibility.md; do \
+	            docs/troubleshooting.md docs/compatibility.md docs/colours.md \
+	            docs/glyphs.md docs/theming.md; do \
 	    $(INSTALL_DATA) "$$doc" "$(DESTDIR)$(DATADIR)/doc/raba/$$(basename $$doc)"; \
 	done
 
@@ -128,3 +169,55 @@ clean:
 	$(CARGO) clean
 	rm -f $(MANPAGES)
 	rm -f themes/*.raba
+
+# ---------------------------------------------------------------------------
+# Part 2: development
+#
+# Nothing above this line depends on anything below it. These targets are
+# thin names for the scripts in scripts/, which take the options and carry
+# the explanations; the list of what each tier is for is in
+# docs/development.md.
+# ---------------------------------------------------------------------------
+
+# The whole workspace, raba-vmtest included. `make` deliberately does not.
+dev:
+	$(CARGO) build $(CARGO_FLAGS) --workspace
+
+# Tiers 1 and 2: everything that runs on this machine with no kernel of its own.
+# `--workspace` here is right where it is wrong in `binaries` — the harness has
+# tests too, and a harness that does not compile is a tier 3a that cannot run.
+check:
+	$(CARGO) test --workspace $(CARGO_FLAGS)
+
+# Rust only. The shell lint is not here: shellcheck has to be told a shell for
+# each of the hooks and service files, because none of them has a shebang it can
+# trust, and a second copy of that list would be a list that drifts. CI holds
+# the one copy — `.github/workflows/ci.yml`, the `lint` job.
+lint: clippy fmt-check
+
+clippy:
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
+
+fmt:
+	$(CARGO) fmt --all
+
+fmt-check:
+	$(CARGO) fmt --all -- --check
+
+vm-test:
+	scripts/vm-test.sh
+
+image-test:
+	scripts/image-test.sh
+
+distro-test:
+	scripts/distro-test.sh
+
+rootfs-test:
+	scripts/rootfs-test.sh
+
+resilience:
+	scripts/resilience.sh
+
+coverage:
+	scripts/coverage.sh
