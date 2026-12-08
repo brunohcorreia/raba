@@ -96,6 +96,45 @@ The only way to execute code in an Alpine initramfs is `mkinitfs -i`, which repl
 fork of another project's boot script breaks on that project's next release, and it would
 break the boot rather than the splash.
 
+## Plymouth is packaged here and does not start
+
+The limitation above is the distribution's, not RABA's. Alpine packages Plymouth, in
+`community`, and on a stock install it produces no splash — for the same reason: an Alpine
+initramfs has nothing that can start one.
+
+`plymouth 26.134.222-r1` contains the daemon (`usr/sbin/plymouthd`), the client
+(`usr/bin/plymouth`), the splash plugins and the framebuffer renderer, its own initramfs
+tooling under `usr/libexec/plymouth/`, and `etc/plymouth/plymouthd.conf`. It contains no
+`/etc/init.d` entry, so nothing starts the daemon under OpenRC, and `mkinitfs` has no
+`plymouth` feature, so nothing puts it in the image. The tool the package installs for
+rebuilding an initramfs, `plymouth-update-initrd`, is two lines long:
+
+```sh
+#!/bin/bash
+dracut -f
+```
+
+A generator Alpine does not use by default, called through a shell Alpine does not install
+by default.
+
+The systemd units ship in a separate subpackage, `plymouth-systemd`, built with
+`-Dsystemd-integration=false -Dsystemd-units=true`. The patch that added that option
+records its purpose: postmarketOS builds Plymouth on Alpine, where systemd is unavailable
+at build time, and ships the units for its own systemd edition. Alpine's Plymouth is
+packaged for a derivative.
+
+Where Plymouth does start on an Alpine-derived system, it starts from one of two positions.
+
+| | |
+|---|---|
+| dracut | `dracut-modules` carries `45plymouth`. Its non-systemd branch installs `plymouth-pretrigger.sh` at `pre-trigger` priority 10 and `plymouth-newroot.sh` at `pre-pivot` priority 90. That is the slot and the priority [`integration/dracut/50raba`](../integration/dracut/50raba) uses for `raba-start.sh`. |
+| another generator | postmarketOS replaces mkinitfs outright. `postmarketos-mkinitfs` declares `replaces="mkinitfs"` and carries an apk trigger on `/usr/share/plymouth/*`. |
+
+The two splashes cross `switch_root` differently. `plymouth --newroot="$NEWROOT"` is a
+handoff: the daemon keeps running and its root moves underneath it. RABA lets the
+initramfs instance end and resumes from `/run/raba.state`. Whether a handoff would keep
+that instance alive where dracut currently ends it is unmeasured — see [void.md](void.md).
+
 ## The two positions that do work
 
 ### dracut
@@ -105,7 +144,8 @@ installs `raba-start.sh` at `pre-trigger` priority 10 — udev is running, the c
 has bound, and the root filesystem is still ahead. This is the only position on Alpine from
 which the splash covers the whole boot.
 
-It costs an initramfs generator the distribution does not use by default.
+It costs an initramfs generator the distribution does not use by default. It is also
+the only position Plymouth has here.
 
 ### OpenRC
 
