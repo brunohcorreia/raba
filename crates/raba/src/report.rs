@@ -1,11 +1,9 @@
 //! One line, in whichever log this machine actually has.
 //!
 //! Here rather than in `main.rs` because the boot loop has things to say
-//! too — see [`boot::Boot::save`] — and a second way of saying them would
-//! be a second place for the discipline in `docs/development.md` to be got
-//! wrong.
-//!
-//! [`boot::Boot::save`]: crate::boot::Boot
+//! too — `crate::boot`'s session reports through this module — and a second
+//! way of saying them would be a second place for the discipline in
+//! `docs/development.md` to be got wrong.
 
 /// One line about something that went wrong, in whichever log this machine
 /// actually has.

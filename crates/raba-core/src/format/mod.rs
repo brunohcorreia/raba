@@ -316,16 +316,20 @@ pub struct Movie {
     /// Sixteen RGB triples this movie wants the console to use, or `None` for the
     /// console's own.
     ///
-    /// A console lets a program redefine its palette for one virtual terminal with
-    /// `ESC ] P n rrggbb` (`console_codes(4)`), which is how a theme gets its own
-    /// sixteen colours rather than more of them. Carrying them here rather than in
-    /// `raba.conf` means they travel into an initramfs with the art, with no second
-    /// file for a hook to copy and no way for the two to disagree — and the boot
-    /// binary parses nothing, because the escape is already hex and these are
-    /// already bytes.
+    /// **Carried, not yet honoured.** The field is encoded, decoded and validated;
+    /// nothing writes a `Some` and nothing reads one. No recipe key produces it —
+    /// `raba-gen`'s recipe parser refuses unknown keys — and no renderer emits the
+    /// escape that would apply it. Wiring both ends is
+    /// [issue #7](https://github.com/brunohcorreia/raba/issues/7).
     ///
-    /// Recipes write them as `#1e1e2e`; `raba-gen` converts at build time, which is
-    /// what keeps a float parser away from the boot path.
+    /// It is in the format ahead of its use on purpose, so that adding the feature
+    /// needs no version 3. A console lets a program redefine its palette for one
+    /// virtual terminal with `ESC ] P n rrggbb` (`console_codes(4)`), which is how
+    /// a theme would get its own sixteen colours rather than more of them. Carrying
+    /// them here rather than in `raba.conf` means they would travel into an
+    /// initramfs with the art, with no second file for a hook to copy and no way
+    /// for the two to disagree — and the boot binary would parse nothing, because
+    /// the escape is already hex and these are already bytes.
     pub palette_rgb: Option<[[u8; 3]; 16]>,
     pub frames: Vec<Frame>,
     pub ops: Vec<Op>,

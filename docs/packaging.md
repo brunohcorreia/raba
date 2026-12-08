@@ -110,7 +110,7 @@ obligation, not a checkbox.
 
 ```
 raba            core, AUR
-raba-git        VCS build, AUR convention
+raba-git        VCS build, AUR convention — not written yet
 raba-themes     generated .raba files
 raba-gen        build tool; a makedepends of raba-themes
 ```
@@ -118,21 +118,31 @@ raba-gen        build tool; a makedepends of raba-themes
 Keeping themes in a separate package means trademark removal requests touch one package,
 and users who want only the program are not carrying 534 logos.
 
-**And the split is not about size.** Measured, 13 Nov 2026, with the PKGBUILD in
-`packaging/aur/raba`:
+**And the split is not about size.** Measured, 8 Dec 2026, on the `.raba` format
+version 2, with the PKGBUILD in `packaging/aur/raba`:
 
 | | |
 |---|---|
-| one theme, on disk | 9.5 KB average; `arch.raba` is 9424 bytes |
-| one theme, gzipped into an initramfs | 1.8 KB — and **only one ever goes in**, the frozen one |
-| all 50 themes, installed | 464 KiB |
-| `raba-themes` package | **74 KiB** |
-| `raba` package | 401 KiB |
-| `raba-gen` package | 560 KiB |
+| one theme, on disk | 1.6 KB average; `arch.raba` is 1,640 bytes |
+| one theme, gzipped into an initramfs | 740 bytes — and **only one ever goes in**, the frozen one |
+| all 50 themes, installed | 78,370 bytes |
+| `raba-themes` package | **56 KB** (~36 KB built with Arch's `zstd -20`) |
+| `raba` package | 1.43 MiB |
+| `raba-gen` package | 1.37 MiB |
 
 The reason for three packages is therefore the trademark one and the tidiness one, not
-bytes. Even all 534 fastfetch logos would be about 800 KiB installed. Anybody arguing
+bytes. Even all 534 fastfetch logos would be about 837 KiB installed. Anybody arguing
 the split on size is arguing from a number nobody measured.
+
+Those theme figures were six times larger until version 2 of the format, and the
+conclusion did not depend on which set was used — which is the point. The licence
+text is 28% of what `raba-themes` costs to install; the art is 64%.
+
+**`raba-setup` is inside `raba` and cannot be split out.** All four initramfs
+generators call `raba-setup --freeze` and `--print-files` on every image rebuild,
+to resolve `Theme=auto` on a machine that still has `/etc` and `os-release`. It is
+the hook's theme resolver, not a convenience, so a separate package would have to
+be a hard dependency of `raba` and would save nothing.
 
 The `raba` package carries exactly one theme of its own, `generic.raba`, which is not a
 logo. `pacman -S raba` has to produce a splash that draws something, and the fallback

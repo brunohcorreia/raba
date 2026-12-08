@@ -4,16 +4,16 @@
 //! laptop in milliseconds. Everything below it is syscalls, and is kept small enough
 //! to review line by line. See `docs/maintenance.md`.
 //!
-//! Three implementations are planned, and the useful consequence is that `--preview`
+//! Three implementations exist, and the useful consequence is that `--preview`
 //! is not a debug feature bolted on: it is the same core driving a different
 //! surface. If preview looks right, the core is right, and only the VT layer
 //! remains in doubt.
 //!
 //! | implementation | where | what it owns |
 //! |---|---|---|
-//! | `VtSurface` | `raba` | a real virtual terminal, via ioctls |
-//! | `StdoutSurface` | `raba` | stdout, for `--preview` |
-//! | [`BufferSurface`] | `raba-core::testing` | nothing |
+//! | `Vt` | `raba::vt` | a real virtual terminal, via ioctls |
+//! | `StdoutSurface` | `raba-term` | stdout, for `--preview` |
+//! | `BufferSurface` | `raba-core::testing` | nothing |
 
 use std::io;
 

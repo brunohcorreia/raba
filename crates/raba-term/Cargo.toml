@@ -11,7 +11,7 @@ repository.workspace = true
 name = "raba_term"
 path = "src/lib.rs"
 
-# Dependencies are charged to whoever links this. It is std-only on purpose: the
+# Dependencies are charged to whoever links this. One is the whole budget: the
 # boot binary depends on it, so anything added here lands in the initramfs.
 # See docs/maintenance.md on the split budget.
 [dependencies]

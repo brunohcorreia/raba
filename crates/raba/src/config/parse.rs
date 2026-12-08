@@ -158,7 +158,7 @@ pub fn apply(text: &str, file: &Path, config: &mut Config) -> Vec<Problem> {
 ///   is an unknown section and every key in it is skipped. Editing a line there
 ///   edits something no boot will read.
 /// * **The header is unterminated.** `[Boot` leaves the parser in
-///   [`Within::Unknown`], and so everything under it is skipped too.
+///   `Within::Unknown`, and so everything under it is skipped too.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     /// 1-based line numbers of every line that sets it, in file order. The last

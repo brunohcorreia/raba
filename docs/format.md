@@ -206,17 +206,23 @@ between raster import being affordable and not.
 
 ### The palette
 
-Sixteen RGB triples a theme wants the console to use, carried in the file rather
-than in `raba.conf`.
+Sixteen RGB triples a theme wants the console to use, behind flags bit 1.
 
-A console lets a program redefine its palette for one virtual terminal with
-`ESC ] P n rrggbb` (`console_codes(4)`), so a theme gets *its own* sixteen colours
-rather than more of them. Keeping them here means they travel into an initramfs
-with the art — no second file for a hook to copy, and no way for the two to
-disagree. It also means the boot binary parses nothing: the escape is already
-hexadecimal and these are already bytes. Recipes are written in hex (`#1e1e2e`) and
-`raba-gen` converts at build time, which is what keeps a float parser away from the
-boot path.
+**The section exists; the feature does not.** The bytes are written, read and
+validated, and nothing produces them: no recipe key sets a palette, and no
+renderer emits the escape that would apply one. A `.raba` built today always has
+the flag clear. Making it work is
+[issue #7](https://github.com/brunohcorreia/raba/issues/7), and it is in the
+format ahead of its use so that implementing it needs no version 3.
+
+What it is for: a console lets a program redefine its palette for one virtual
+terminal with `ESC ] P n rrggbb` (`console_codes(4)`), so a theme would get *its
+own* sixteen colours rather than more of them. Keeping them in the file means they
+travel into an initramfs with the art — no second file for a hook to copy, and no
+way for the two to disagree — and the boot binary would parse nothing, because the
+escape is already hexadecimal and these are already bytes. A recipe would write
+them in hex (`#1e1e2e`) and `raba-gen` would convert at build time, which is what
+keeps a float parser away from the boot path.
 
 ### scaling
 

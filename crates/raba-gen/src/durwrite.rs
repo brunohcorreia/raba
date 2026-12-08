@@ -12,9 +12,10 @@
 //! real files mix them — sees a duplicate key and refuses the file. Writing one
 //! name is the only way to be readable by readers that take either.
 //!
-//! It writes **version 8** — `colorMap[line][column]`, the orientation Durdraw
-//! itself now writes. `crate::dur` reads 7 and 8 both, and the round trip through
-//! here and back is checked by test.
+//! It writes **version 7** by default — see [`DEFAULT_VERSION`] for why, and
+//! `--dur-version 8` for the other one. Version 8 is `colorMap[line][column]`,
+//! the orientation Durdraw itself now writes; `crate::dur` reads 7 and 8 both,
+//! and the round trip through here and back is checked by test.
 //!
 //! Nothing on the boot path writes or reads this. See `docs/dur-support.md`.
 

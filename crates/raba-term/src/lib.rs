@@ -7,8 +7,9 @@
 //! and the frame-timing and cursor-parking logic is exactly the kind that drifts
 //! silently.
 //!
-//! This crate is std-only and must stay that way. `raba` links it, so anything
-//! added here ends up in an initramfs. See `docs/maintenance.md`.
+//! `raba` links this crate, so anything added here ends up in an initramfs. Its
+//! one dependency is `rustix`, the same one the boot binary already spends, and
+//! the budget for a second is zero. See `docs/maintenance.md`.
 
 // This crate never needs unsafe: it is pure data transformation (raba-core),
 // a thin wrapper over std (raba-term), or a build-time tool (raba-gen). Stated
