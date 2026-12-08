@@ -41,10 +41,8 @@
 //! `fd` being a console is *not* a safety requirement: an ioctl on the wrong kind
 //! of file returns `ENOTTY`, which is an error and not undefined behaviour.
 
-#![allow(
-    unsafe_code,
-    reason = "the VT ioctls are the one thing in RABA that cannot be done safely"
-)]
+// the VT ioctls are the one thing in RABA that cannot be done safely
+#![allow(unsafe_code)]
 
 use rustix::fd::AsFd;
 use rustix::io::Errno;

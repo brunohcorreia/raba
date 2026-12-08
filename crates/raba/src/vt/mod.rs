@@ -555,7 +555,7 @@ impl Vt {
     /// kernel's messages going elsewhere, which is exactly what a killed splash
     /// already leaves behind and what `raba-ctl quit` and the next `raba` both
     /// know how to clean up.
-    pub const fn forget(&mut self) {
+    pub fn forget(&mut self) {
         self.restored = true;
     }
 }

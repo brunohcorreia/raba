@@ -371,7 +371,7 @@ fn spinner_frames(spec: &SpinnerSpec) -> Result<SpinnerFrames, BuildError> {
         }
         let hold = period.checked_div(count).unwrap_or(1);
         if hold > 1 {
-            steps = steps.into_iter().flat_map(|step| std::iter::repeat_n(step, hold)).collect();
+            steps = steps.into_iter().flat_map(|step| std::iter::repeat(step).take(hold)).collect();
         }
     }
 

@@ -99,7 +99,7 @@ pub fn frames_are_written_to_the_borrowed_terminal(report: &mut Report) {
         frame.extend_from_slice(b"\x1b[H");
         for line in 0..size.lines {
             frame.extend_from_slice(format!("\x1b[{};1H", line.saturating_add(1)).as_bytes());
-            frame.extend(std::iter::repeat_n(b'#', usize::from(size.columns)));
+            frame.extend(std::iter::repeat(b'#').take(usize::from(size.columns)));
         }
         frame.extend_from_slice(b"\x1b[0m");
         vt.present(&frame).map_err(|e| format!("presenting a full screen: {e}"))?;

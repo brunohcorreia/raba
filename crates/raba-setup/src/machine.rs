@@ -75,7 +75,7 @@ pub fn parse_hooks(text: &str) -> Option<Vec<String>> {
                 inside
                     .trim_start_matches('(')
                     .split_whitespace()
-                    .map(|word| word.trim_matches(['"', '\'']).to_owned())
+                    .map(|word| word.trim_matches(|c| c == '"' || c == '\'').to_owned())
                     .filter(|word| !word.is_empty())
                     .collect(),
             );
@@ -175,7 +175,7 @@ pub fn parse_tinyramfs_hooks(text: &str) -> Option<Vec<String>> {
         let value = rest.split('#').next().unwrap_or_default().trim();
         found = Some(
             value
-                .trim_matches(['"', '\''])
+                .trim_matches(|c| c == '"' || c == '\'')
                 .split(',')
                 .map(|word| word.trim().to_owned())
                 .filter(|word| !word.is_empty())

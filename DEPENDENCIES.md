@@ -98,6 +98,16 @@ Spent: `serde` + `toml` for recipes, `serde_json` + `flate2` for `.dur` import. 
 is gzipped JSON, so both of those are the format's requirement rather than a choice;
 neither can reach the boot path, because nothing on it reads `.dur`.
 
+**`toml` is held at 0.8 deliberately.** No budget does not mean no cost: `toml` 1 is
+built on crates that require edition 2024, which requires Cargo 1.85, and because the
+workspace shares one `rust-version` that single crate set the minimum Rust version for
+all of RABA — including the boot binary, which does not depend on it. raba-gen reads
+recipes with `toml::from_str` and uses nothing 1 added over 0.8. Moving to 1 means
+either dropping every distribution whose toolchain is older than 1.85 or giving
+raba-gen a `rust-version` of its own, and the second is not free: `make` builds the
+themes with raba-gen, so a machine that cannot build it cannot build the art either.
+See [docs/compatibility.md](docs/compatibility.md), rule 9.
+
 ## Dev-dependencies
 
 **Free.** `proptest`, `cargo-fuzz`, pty helpers — none of it ships.
@@ -109,3 +119,5 @@ neither can reach the boot path, because nothing on it reads `.dur`.
 3. For `raba`, say why the standard library is not enough.
 4. `cargo deny check` must pass.
 5. Check the binary size gate.
+6. Check what it does to the minimum Rust version: `cargo +<the pin> check --workspace
+   --all-targets --locked`. A dependency's own MSRV becomes RABA's.

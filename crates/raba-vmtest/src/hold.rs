@@ -38,7 +38,7 @@ pub fn hold_a_terminal() {
             frame.extend_from_slice(
                 format!("\x1b[{};1H\x1b[33m", line.saturating_add(1)).as_bytes(),
             );
-            frame.extend(std::iter::repeat_n(b'=', usize::from(size.columns)));
+            frame.extend(std::iter::repeat(b'=').take(usize::from(size.columns)));
         }
         if vt.present(&frame).is_err() {
             return;

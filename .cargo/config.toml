@@ -1,0 +1,14 @@
+# Keep `cargo update` inside the minimum Rust version the workspace promises.
+#
+# Without this, a routine `cargo update` on a developer's machine pulls whatever
+# is newest, some of which requires a toolchain newer than `rust-version` in
+# Cargo.toml — and nothing fails until a packager on an older distribution tries
+# to build the result. With it, Cargo picks the newest version of each crate
+# that the pinned toolchain can still compile, and says so while it resolves.
+#
+# `fallback` and not `allow`: this is the behaviour `resolver = "3"` turns on by
+# default, which the workspace cannot use because that resolver belongs to
+# edition 2024, which is the thing being avoided. Unknown to Cargo before 1.84,
+# which ignores it.
+[resolver]
+incompatible-rust-versions = "fallback"

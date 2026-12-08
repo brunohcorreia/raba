@@ -32,10 +32,8 @@
 //! system that escalates, gets what they expect, and nothing has to go right
 //! inside RABA for it to work.
 
-#![allow(
-    unsafe_code,
-    reason = "libc's signal functions are the second and last unsafe in the project"
-)]
+// libc's signal functions are the second and last unsafe in the project
+#![allow(unsafe_code)]
 
 use std::io;
 
@@ -81,11 +79,11 @@ impl Signals {
             }
             let mut set = set.assume_init();
             for signal in WATCHED {
-                if libc::sigaddset(&raw mut set, signal) != 0 {
+                if libc::sigaddset(std::ptr::addr_of_mut!(set), signal) != 0 {
                     return Err(io::Error::last_os_error());
                 }
             }
-            libc::sigprocmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut())
+            libc::sigprocmask(libc::SIG_BLOCK, std::ptr::addr_of!(set), std::ptr::null_mut())
         };
         if ok != 0 {
             return Err(io::Error::last_os_error());
@@ -113,13 +111,17 @@ impl Signals {
             }
             let mut set = set.assume_init();
             for signal in WATCHED {
-                if libc::sigaddset(&raw mut set, signal) != 0 {
+                if libc::sigaddset(std::ptr::addr_of_mut!(set), signal) != 0 {
                     return None;
                 }
             }
             let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
             let nothing = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-            libc::sigtimedwait(&raw const set, info.as_mut_ptr(), &raw const nothing)
+            libc::sigtimedwait(
+                std::ptr::addr_of!(set),
+                info.as_mut_ptr(),
+                std::ptr::addr_of!(nothing),
+            )
         };
         let signal = match number {
             libc::SIGTERM | libc::SIGINT => Signal::Terminate,
@@ -148,11 +150,11 @@ impl Signals {
             }
             let mut set = set.assume_init();
             for signal in WATCHED {
-                if libc::sigaddset(&raw mut set, signal) != 0 {
+                if libc::sigaddset(std::ptr::addr_of_mut!(set), signal) != 0 {
                     return;
                 }
             }
-            libc::sigprocmask(libc::SIG_UNBLOCK, &raw const set, std::ptr::null_mut())
+            libc::sigprocmask(libc::SIG_UNBLOCK, std::ptr::addr_of!(set), std::ptr::null_mut())
         };
     }
 

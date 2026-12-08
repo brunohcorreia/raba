@@ -43,7 +43,7 @@ fn themes() -> Vec<(String, Movie)> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(themes_directory()).expect("themes/") {
         let path = entry.expect("entry").path();
-        if path.extension().is_none_or(|e| e != "toml") {
+        if path.extension().map_or(true, |e| e != "toml") {
             continue;
         }
         let name = path.file_stem().expect("stem").to_string_lossy().into_owned();

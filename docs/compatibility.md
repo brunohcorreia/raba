@@ -85,6 +85,15 @@ has ever started is `x86_64`. `packaging/aur/raba/PKGBUILD` therefore names that
 one. An architecture is added to it when a tier boots on it, not when the code
 is believed to be portable.
 
+**9. The minimum Rust version is what the code actually needs.**
+`rust-version` in the workspace manifest is a promise to packagers, and raising
+it drops distributions whose stable toolchain is older. The pin is therefore set
+to the oldest toolchain that compiles the three shipped crates, measured by
+building with it, and it is raised only when a newer feature is worth the
+distributions it costs. `Cargo.lock` is part of this promise: a lockfile format
+newer than the pinned toolchain's Cargo fails a `--locked` build before anything
+is compiled.
+
 ---
 
 ## What is explicitly not a promise

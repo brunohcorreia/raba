@@ -20,10 +20,8 @@
 //! failing means the loop is wrong, not that the double is.
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects)]
-#![allow(
-    unsafe_code,
-    reason = "one `pthread_kill`, to deliver SIGTERM to the thread that blocked it"
-)]
+// one `pthread_kill`, to deliver SIGTERM to the thread that blocked it
+#![allow(unsafe_code)]
 
 use raba::boot::{run_on, Outcome, Settings};
 use raba::conflict;

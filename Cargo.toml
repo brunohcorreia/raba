@@ -13,7 +13,13 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+# Measured, not guessed: the whole workspace and all 888 tests build and pass
+# on 1.75.0, which is what Ubuntu 24.04 LTS ships and what that LTS is supported
+# with until 2029. The floor is 1.74 — older Cargo ignores the `[lints]` table
+# below, silently, which would turn every rule in it off — so this leaves one
+# version of margin. `.cargo/config.toml` keeps `cargo update` from resolving
+# past it. See docs/compatibility.md, rule 9.
+rust-version = "1.75"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/brunohcorreia/raba"
 

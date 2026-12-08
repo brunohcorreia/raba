@@ -40,6 +40,20 @@ control protocol have version numbers of their own — see
 
 ### Changed
 
+- **The minimum Rust version is 1.75, down from 1.85, and it was measured.** The
+  old pin was a stable release's number rather than anything the code needed; the
+  real constraint was `toml` 1, whose own dependencies require edition 2024 and so
+  Cargo 1.85, and `raba-gen` uses none of what `toml` 1 added over 0.8. Five
+  conveniences went with it — `&raw const`, `reason =` on a lint attribute,
+  `iter::repeat_n`, `const fn` taking `&mut self`, `Option::is_none_or` — each
+  replaced by what it is sugar for. `Cargo.lock` is back to format 3, because
+  format 4 fails a `--locked` build on any Cargo before 1.78 before a crate is
+  compiled, and `.cargo/config.toml` keeps `cargo update` from resolving past the
+  pin. The CI job that was supposed to catch all of this checked neither the
+  lockfile nor the test targets, and now does both. The whole workspace and all
+  888 tests build and pass on 1.75.0, which is what Ubuntu 24.04 LTS ships and
+  what it is supported with until 2029. See
+  [docs/compatibility.md](docs/compatibility.md), rule 9.
 - **The AUR package declares `x86_64` only.** It also claimed `aarch64`, which no
   test tier has ever started. Nothing in RABA is x86-specific and the claim may
   well be true; it is removed because it was never checked, and

@@ -180,7 +180,7 @@ fn the_shipped_art_matches_what_upstream_actually_has() {
     let mut differing = Vec::new();
     for entry in std::fs::read_dir(themes_directory()).expect("themes/") {
         let path = entry.expect("entry").path();
-        if path.extension().is_none_or(|e| e != "toml") {
+        if path.extension().map_or(true, |e| e != "toml") {
             continue;
         }
         let stem = path.file_stem().expect("stem").to_string_lossy().into_owned();

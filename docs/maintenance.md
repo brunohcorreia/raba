@@ -80,8 +80,11 @@ This split is the single biggest reason to own the runtime format.
 - No async runtime. A frame loop is a loop.
 - No crate pulled in for a single function that is twenty lines of `std`.
 - `cargo-deny` in CI for licences and advisories.
-- Pin a MSRV and test it. AUR users are always on the newest `rustc`; distributions
-  packaging this later will not be.
+- Pin a MSRV and test it, and set it from what the code needs rather than from what is
+  stable this month. AUR users are always on the newest `rustc`; distributions packaging
+  this later will not be, and the pin is what decides which of them can. A dependency's
+  own minimum becomes RABA's — that is what `toml` 1 did, and
+  [DEPENDENCIES.md](../DEPENDENCIES.md) records why it is held at 0.8.
 
 ### The size gate
 

@@ -550,7 +550,7 @@ fn a_dur_round_trips_and_convert_says_what_it_claimed_to_be_and_who_made_it() {
 #[test]
 fn art_larger_than_the_console_raba_assumes_is_warned_about_with_what_will_happen() {
     let scratch = Scratch::new("oversize");
-    let wide: String = std::iter::repeat_n("#".repeat(120), 30).collect::<Vec<_>>().join("\n");
+    let wide: String = std::iter::repeat("#".repeat(120)).take(30).collect::<Vec<_>>().join("\n");
     let art = scratch.write("wide.txt", &format!("{wide}\n"));
     let out = scratch.path("wide.raba");
     let output = gen(&["convert", utf8(&art), "-o", utf8(&out)]);
@@ -835,7 +835,7 @@ fn shading_art_too_wide_for_the_fallback_console_is_told_it_will_be_scaled() {
     // saying which would leave the author unable to predict the result.
     let scratch = Scratch::new("shading");
     let wide: String =
-        std::iter::repeat_n("\u{2592}".repeat(120), 30).collect::<Vec<_>>().join("\n");
+        std::iter::repeat("\u{2592}".repeat(120)).take(30).collect::<Vec<_>>().join("\n");
     let art = scratch.write("shade.txt", &format!("{wide}\n"));
     let out = scratch.path("shade.raba");
     let output = gen(&["convert", utf8(&art), "-o", utf8(&out), "--allow-unsafe-glyphs"]);

@@ -91,9 +91,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.85.0
+      # The number in Cargo.toml's `rust-version`, and what Ubuntu 24.04 LTS
+      # ships. Raising one means raising the other, and dropping an LTS.
+      - uses: dtolnay/rust-toolchain@1.75.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace
+      # `--locked` is not decoration. A packager builds from the committed
+      # Cargo.lock, and a lockfile in a format newer than this toolchain's Cargo
+      # fails before a single crate is compiled — a failure no unlocked check
+      # can see. `--all-targets` for the matching reason: a test file using an
+      # API newer than the pin breaks `cargo test` on the distribution that
+      # runs it during packaging, and two of them did.
+      - run: cargo check --workspace --all-targets --locked
 
   deny:
     name: licences and advisories
