@@ -195,4 +195,7 @@ raba-gen --check /usr/share/raba/themes/cachyos.raba
 
 *raba-theme*(5), *raba*(8), *durdraw*(1)
 
-The *.raba* format is described in _docs/format.md_.
+_docs/theming.md_ is the guide to making a theme; *raba-theme*(5) is the reference for
+every recipe key. The *.raba* format and the input formats it accepts are described in
+_docs/format.md_, the console palette in _docs/colours.md_, and the character set in
+_docs/glyphs.md_.

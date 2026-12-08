@@ -26,6 +26,66 @@ allocation cannot express that failure.
 Stability is the second. Tracking both Durdraw's format version and whatever a display
 manager accepts is a maintenance cost with no return at run time.
 
+## What goes in
+
+`.raba` is the only thing `raba`(8) reads. Everything else is an input to
+`raba-gen`, which is a build tool and may depend on anything.
+
+| | what it is | how | keeps |
+|---|---|---|---|
+| **recipe `.toml`** | **the recommended one** | `raba-gen build` | colours, spinner, caption, layout |
+| `.dur` | Durdraw, gzipped JSON | `raba-gen convert` | frames, colours, delays, title, artist |
+| `.ans` | ANSI art, SAUCE honoured | `raba-gen convert` | colours, SAUCE width and title |
+| plain text | anything in a file | `raba-gen convert` | the characters, in one colour |
+| `fastfetch:`*name* | the vendored logo database | `source =` in a recipe | art and its colour markers |
+| `matrix`, `fire`, `life`, `colormix` | generated from a seed | `raba-gen generate` | reproducible from the seed alone |
+
+**Write a recipe.** It is about ten lines, it is what belongs in a pull request,
+and it is the only input that can describe a *theme* rather than a picture: a
+logo, a spinner under it, a caption, and the colours each of them uses. The other
+inputs produce one animation with no parts. A recipe is reviewed in the same diff
+as the art, which is why `themes/` holds 51 of them and no `.raba` at all — the
+built files are artifacts and are not committed.
+
+Convert when the art already exists somewhere else. Durdraw is an ASCII animation
+editor and is the right tool for drawing frames by hand; ANSI art is what the
+scene has produced for thirty years; plain text covers a figlet banner or the
+output of `cowsay`.
+
+### How a file's kind is decided
+
+By content, not by name, at `crates/raba-gen/src/main.rs:357`:
+
+1. `--format dur|ansi|text`, if given, wins
+2. the extension, if it is `.dur`, `.ans` or `.ansi`
+3. gzip's magic bytes `1f 8b` → Durdraw
+4. an `ESC [` anywhere in the file → ANSI art
+5. otherwise plain text
+
+So a `.nfo` full of escape sequences is read as ANSI art, which is what it is.
+
+### Text that is not UTF-8
+
+Plain text is decoded as UTF-8, and a file that is not valid UTF-8 is decoded as
+CP437 instead. That is not a guess for its own sake: art predating UTF-8 is CP437
+by default, and CP437's upper half is exactly the block and box characters the
+console can draw. The same decoder handles the body of an ANSI file.
+
+Tabs expand to eight columns. Nothing else is interpreted — in particular `$1`
+is a dollar sign and a one. Colour markers are a *recipe* feature, because a file
+written for something else may contain a dollar for its own reasons, and which
+behaviour you get follows from which command you ran rather than from something
+hidden in the file.
+
+### Not accepted
+
+Raster images (PNG, JPEG) are [issue #6](https://github.com/brunohcorreia/raba/issues/6)
+and are the one real gap. GIF and APNG have the same answer as raster, with
+frames. asciinema `.cast` is a terminal recording rather than a drawing: it
+carries timing and a byte stream, so importing one means running a terminal
+emulator over it, which is a larger thing than a converter. Plymouth themes are
+PNG plus a script.
+
 ## Durdraw at authoring time
 
 None of this rules out Durdraw. It is an ASCII animation editor, which is what a theme

@@ -48,8 +48,13 @@ convert reads Durdraw .dur, ANSI art .ans, and plain text. It works out which fr
 the file rather than only from its name, so a .nfo full of escape sequences is read
 as ANSI art. $1..$9 colour markers are a recipe feature and mean nothing to convert.
 
+colours are indices into the sixteen a Linux console has, with backgrounds limited
+to 0-7; characters are limited to the 144 every console font has. Both are checked
+on every build and reported.
+
 A recipe is about ten lines of TOML and is what you contribute when you add a
-theme; the .raba file is a build artifact. See man 1 raba-gen and man 5 raba-theme.
+theme; the .raba file is a build artifact, like a .o. See man 1 raba-gen, man 5
+raba-theme, and docs/theming.md for the guide.
 ";
 
 fn main() -> ExitCode {

@@ -14,7 +14,18 @@ A TOML file describing how to compose a *.raba* animation. *raba-gen*(1) reads i
 produces the animation; *raba*(8) only ever sees the result.
 
 A recipe, not the generated file, is what belongs in version control and what you send
-in a pull request.
+in a pull request. The relationship is the one between a *.c* and a *.o*: nothing edits
+a *.raba*, and changing a theme means changing the recipe and building again.
+
+This page is the reference for every key. _docs/theming.md_ is the guide that walks
+through writing one, previewing it and installing it.
+
+Two limits decide most of what a recipe can say. Colours are *indices* into the
+sixteen a Linux console has, and backgrounds are limited to 0-7 because the high
+background bit drives blinking rather than brightness. Characters are limited to the
+144 that every console font has: 95 printable ASCII and 49 CP437 drawing characters.
+*raba-gen*(1) enforces both and reports what it changed. See _docs/colours.md_ and
+_docs/glyphs.md_.
 
 # [logo] SECTION
 
@@ -157,3 +168,6 @@ covers most cases without any coordination.
 # SEE ALSO
 
 *raba-gen*(1), *raba.conf*(5), *raba*(8)
+
+_docs/theming.md_ walks through making a theme from nothing. _docs/colours.md_ has the
+console palette and _docs/glyphs.md_ the 144 safe characters.

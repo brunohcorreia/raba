@@ -31,6 +31,30 @@ all keep ASCII and the drawing characters, and all differ about everything else.
 | **unreliable** | in the built-in font, missing from some that replace it | `é à ü ñ ç`, `α Γ π Σ Ω`, `∞ ≡ ± ≥ ÷ √`, `£ ¥ ½ ¬` |
 | **unsafe** | not in a console font at all | braille `⠋ ⠙ ⠹`, quadrants `▘ ▝ ▖ ▗`, sextants, arrows `→ ←`, emoji, CJK, control characters |
 
+### How many, exactly
+
+| level | count | what it is |
+|---|---|---|
+| **safe** | **144** | 95 printable ASCII (`0x20`–`0x7E`) plus 49 CP437 drawing characters |
+| **unreliable** | **250** | Latin-1 and Latin-A (`U+00A0`–`U+017F`), 224 of them, plus 26 CP437 symbols outside that block |
+| **unsafe** | everything else | every other codepoint, including all control characters |
+
+The 49 safe drawing characters, in full — this is the complete set beyond ASCII
+that a theme can rely on:
+
+```
+─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼
+═ ║ ╒ ╓ ╔ ╕ ╖ ╗ ╘ ╙ ╚ ╛ ╜ ╝ ╞ ╟ ╠ ╡ ╢ ╣ ╤ ╥ ╦ ╧ ╨ ╩ ╪ ╫ ╬
+▀ ▄ █ ▌ ▐ ░ ▒ ▓ ■
+```
+
+Nine of those are the ones art is actually made of: the four half blocks and the
+full block give shape, and `░▒▓` plus space give a four-step shading ramp that
+`Scaling::Auto` recognises. The other forty draw frames and tables.
+
+The 26 unreliable symbols outside the Latin block are CP437's mathematics and
+Greek: `ƒ Γ Θ Σ Φ Ω α δ ε π σ τ φ ⁿ ₧ ∙ √ ∞ ∩ ≈ ≡ ≤ ≥ ⌐ ⌠ ⌡`.
+
 **Unreliable is the level that earns its place.** CP437's accented letters, Greek and
 mathematical symbols work on most machines and stop working the moment `setfont` loads a
 font that drops them. A boolean would have to call that either safe, which is a lie, or
@@ -97,3 +121,8 @@ one itself — that is all `setfont`(8) does — and then it would know. The cat
 that a font with more than 256 glyphs costs the intensity bit and halves the
 console to eight colours, and that the font has to be put back on every exit path.
 See [console-size.md](console-size.md).
+
+## See also
+
+- [colours.md](colours.md) — the other half of a cell: sixteen colours and eight backgrounds
+- [format.md](format.md) — what goes into a `.raba`, and which input format to use
