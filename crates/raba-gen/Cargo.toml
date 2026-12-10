@@ -20,7 +20,7 @@ path = "src/main.rs"
 [dependencies]
 raba-core = { path = "../raba-core", version = "0.1.0" }
 raba-term = { path = "../raba-term", version = "0.1.0" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 # 0.8 and not 1.x: `toml` 1 is built on crates that require edition 2024, which
 # needs Cargo 1.85, and that one dependency was the whole of RABA's minimum Rust
 # version. raba-gen reads recipes with `toml::from_str` and nothing else, so the

@@ -142,6 +142,14 @@ control protocol have version numbers of their own — see
 - `raba-setup` no longer tells a runit machine to `cp -r` the whole `runit/` directory into
   `/etc/sv/raba/`. That directory holds the quit service's script too, so the copy put
   `raba-quit-run` inside the splash's own service directory, where `runsv` ignores it.
+- **`serde_json` moves to 1.0.157 and `serde` to 1.0.230.** Three advisories were
+  filed against the `serde_json` releases the lockfile named — RUSTSEC-2026-0649,
+  -0650 and -0659 — and `serde` 1.0.229 was yanked. None of the three is reachable
+  from RABA: they need `serde_json::Value`, a `RawValue`, or a map keyed on `bool`,
+  and `raba-gen` reads `.dur` files into typed structs using none of them. The bump
+  is for the dependency audit, not for a defect anyone can trigger. Neither crate is
+  linked into the boot binary; both exist only in the authoring tool, which never
+  enters an initramfs.
 
 ### Fixed
 
