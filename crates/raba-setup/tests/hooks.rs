@@ -54,6 +54,13 @@ fn the_initramfs_tools_hook_cannot_abort_an_image_build() {
     harness("initramfs-tools-build.sh");
 }
 
+/// KISS and the distributions built on it, where the generator is POSIX shell
+/// and a hook that returns non-zero under `set -ef` ends the image build.
+#[test]
+fn the_tinyramfs_hook_cannot_abort_an_image_build() {
+    harness("tinyramfs-build.sh");
+}
+
 fn integration(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integration").join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
@@ -176,9 +183,9 @@ fn every_init_system_gets_a_service_file_that_says_the_right_thing() {
 /// Every runtime script starts the splash the same way, and every build hook
 /// resolves it the same way.
 ///
-/// Three dialects of shell, three initramfs generators, one answer to "which
-/// raba" — `command -v`, which is what `add_binary` and `inst_multiple` do
-/// anyway. A script that hardcoded `/usr/bin/raba` would work everywhere the
+/// Four dialects of shell, four initramfs generators, one answer to "which
+/// raba" — `command -v`, which is what `add_binary`, `inst_multiple` and
+/// `copy_exec` all do anyway. A script that hardcoded `/usr/bin/raba` would work everywhere the
 /// package put it there and nowhere else.
 #[test]
 fn nothing_in_the_glue_hardcodes_a_path_to_the_binary() {
@@ -189,6 +196,8 @@ fn nothing_in_the_glue_hardcodes_a_path_to_the_binary() {
         "dracut/50raba/raba-start.sh",
         "initramfs-tools/hooks/raba",
         "initramfs-tools/scripts/init-premount/raba",
+        "tinyramfs/raba/raba",
+        "tinyramfs/raba/raba.init",
     ] {
         let text = integration(name);
         for line in text.lines() {

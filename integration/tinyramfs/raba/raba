@@ -1,0 +1,54 @@
+# vim: set ft=sh:
+# shellcheck shell=sh
+#
+# `tmpdir`, `print` and the `copy_*` functions all come from the generator
+# that sources this file, which is what upstream's own hooks disable this for.
+# https://shellcheck.net/wiki/SC2154
+# shellcheck disable=2154
+# RABA's tinyramfs build-time hook.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Sourced by `copy_hook` inside the generator's own shell, which runs under
+# `set -ef`. A command that returns non-zero here does not fail the hook, it
+# ends the whole image build — and an image that fails to build is a kernel
+# update that fails, on a machine whose owner will reasonably blame the last
+# thing they installed. Every step that can fail is guarded, and the failure
+# chosen is always "an image with no splash" rather than "no image".
+#
+# `copy_hook` copies raba.init into the image before it sources this file, so
+# an early return here still leaves the runtime hook in place. That is why
+# raba.init checks for the binary itself instead of assuming this ran.
+#
+# `integration/tests/tinyramfs-build.sh` runs this against a stub that records
+# what was copied and fails where the real generator fails.
+
+# `command -v` rather than a path: the binary is wherever the package put it,
+# and `copy_exec` resolves it the same way.
+if ! command -v raba > /dev/null 2>&1; then
+    print 'raba: the binary is missing; this image gets no splash' '~>'
+    return 0
+fi
+
+# Resolved on this machine, because an initramfs has no os-release(5) to
+# resolve `Theme=auto` against. See raba.conf(5). `--freeze` writing nothing is
+# the "no theme for this distribution" case, which is a splash-less image and
+# not a build failure.
+if ! raba_frozen=$(raba-setup --freeze 2> /dev/null); then
+    print 'raba: no theme resolved; this image gets no splash (try: raba --check)' '~>'
+    return 0
+fi
+
+copy_exec raba
+
+mkdir -p "${tmpdir}/etc/raba"
+printf '%s' "$raba_frozen" > "${tmpdir}/etc/raba/raba.conf"
+
+# The art, and whatever else the frozen configuration names: one absolute path
+# per line, from the same program that froze it, so the two cannot disagree
+# about which theme this image carries. A file that went away between being
+# named and being copied is skipped — `copy_file` would abort the build.
+raba-setup --print-files 2> /dev/null |
+while read -r raba_file || [ "$raba_file" ]; do
+    [ -f "$raba_file" ] || continue
+    copy_file "$raba_file" "$raba_file" 0644
+done

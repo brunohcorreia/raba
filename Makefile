@@ -77,6 +77,10 @@ install-raba:
 	    $(DESTDIR)$(DATADIR)/initramfs-tools/hooks/raba
 	$(INSTALL_PROGRAM) integration/initramfs-tools/scripts/init-premount/raba \
 	    $(DESTDIR)$(DATADIR)/initramfs-tools/scripts/init-premount/raba
+	$(INSTALL_DATA) integration/tinyramfs/raba/raba \
+	    $(DESTDIR)$(LIBDIR)/tinyramfs/hook.d/raba/raba
+	$(INSTALL_DATA) integration/tinyramfs/raba/raba.init \
+	    $(DESTDIR)$(LIBDIR)/tinyramfs/hook.d/raba/raba.init
 	@for unit in integration/systemd/*.service; do \
 	    $(INSTALL_DATA) "$$unit" "$(DESTDIR)$(LIBDIR)/systemd/system/$$(basename $$unit)"; \
 	done

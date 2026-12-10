@@ -65,6 +65,32 @@ echo 'FRAMEBUFFER=y' | sudo tee /etc/initramfs-tools/conf.d/raba
 sudo update-initramfs -u
 ```
 
+### tinyramfs (KISS, Carbs)
+
+The package installs a hook at `/usr/lib/tinyramfs/hook.d/raba/`. Add `raba` to `hooks=`
+in `/etc/tinyramfs/config`:
+
+```
+hooks=eudev,luks,raba
+```
+
+**Order matters and tinyramfs enforces none of it.** `eval_hooks` runs the list in the
+order it is written, so `raba` must come after the hook that starts the device manager —
+`eudev`, `mdev`, `mdevd` or `systemd-udev` — and, on an encrypted disk, after `luks`, for
+the same reason it comes after `encrypt` under mkinitcpio.
+
+```sh
+sudo tinyramfs -f /boot/initramfs-$(uname -r).img
+```
+
+tinyramfs writes the image named on its command line and has no rebuild-everything mode,
+so `raba-setup --apply` does not drive it: the dry run names the step and leaves the
+filename to the person who knows which image this machine boots.
+
+A failed boot here ends in `panic`, which drops to an interactive shell. RABA cannot hook
+that — `panic` is called directly rather than through anything a hook can wrap — so a
+rescue shell appears under the splash and `Boot.Timeout` is what reveals the console.
+
 ### Remember
 
 Any change to `/etc/raba/raba.conf` requires regenerating the image.

@@ -145,6 +145,96 @@ pub fn suggested(hooks: &[String]) -> String {
     format!("HOOKS=({})", line.join(" "))
 }
 
+// ------------------------------------------------------------ tinyramfs ----
+
+/// The hooks that start a device manager, which RABA has to follow.
+///
+/// A modular kernel binds its console driver from the uevents the device
+/// manager triggers, and a splash that opens a terminal before that happens is
+/// drawing on a console the kernel is about to replace. tinyramfs evaluates
+/// `hooks=` in the order it is written and enforces nothing.
+const TINYRAMFS_DEVICE_MANAGERS: [&str; 4] = ["eudev", "mdev", "mdevd", "systemd-udev"];
+
+/// The `hooks=` list from `/etc/tinyramfs/config`.
+///
+/// The file is shell, sourced by the generator, and the value is comma
+/// separated. The last uncommented assignment wins, which is what the shell
+/// itself would see. Everything else in the file is skipped rather than
+/// guessed at: it belongs to another package and this only reads it.
+#[must_use]
+pub fn parse_tinyramfs_hooks(text: &str) -> Option<Vec<String>> {
+    let mut found = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("hooks=") else {
+            continue;
+        };
+        let value = rest.split('#').next().unwrap_or_default().trim();
+        found = Some(
+            value
+                .trim_matches(['"', '\''])
+                .split(',')
+                .map(|word| word.trim().to_owned())
+                .filter(|word| !word.is_empty())
+                .collect(),
+        );
+    }
+    found
+}
+
+/// Where `raba` sits in a `hooks=` list, and whether that is where it should.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TinyramfsAdvice {
+    /// Not listed. The hook files are in the image and `eval_hooks` will never
+    /// source them, which is a build that succeeds and a boot with no splash.
+    NotInHooks,
+    /// Before the device manager, so the splash opens a terminal before the
+    /// console driver has necessarily bound.
+    BeforeDeviceManager,
+    /// Before `luks`, so the splash is already up when `cryptsetup` prompts on
+    /// the console. RABA does not supply that prompt. See `docs/luks.md`.
+    BeforeLuks,
+    /// Listed, and after everything it has to follow.
+    Good,
+}
+
+#[must_use]
+pub fn advise_tinyramfs(hooks: &[String]) -> TinyramfsAdvice {
+    let Some(raba) = hooks.iter().position(|hook| hook == "raba") else {
+        return TinyramfsAdvice::NotInHooks;
+    };
+    let after = |name: &str| hooks.iter().position(|hook| hook == name).is_some_and(|at| at > raba);
+    if TINYRAMFS_DEVICE_MANAGERS.iter().any(|manager| after(manager)) {
+        return TinyramfsAdvice::BeforeDeviceManager;
+    }
+    if after("luks") {
+        return TinyramfsAdvice::BeforeLuks;
+    }
+    TinyramfsAdvice::Good
+}
+
+/// The `hooks=` line this machine should have.
+///
+/// `raba` goes after the last hook it has to follow. On a machine with neither
+/// a device manager nor `luks` — a monolithic kernel, an unencrypted disk — it
+/// goes first, which is the earliest the splash can appear.
+#[must_use]
+pub fn suggested_tinyramfs(hooks: &[String]) -> String {
+    let mut line: Vec<&str> = hooks.iter().map(String::as_str).filter(|h| *h != "raba").collect();
+    let last = line
+        .iter()
+        .enumerate()
+        .filter(|(_, hook)| **hook == "luks" || TINYRAMFS_DEVICE_MANAGERS.contains(hook))
+        .map(|(at, _)| at)
+        .max();
+    let at = last.map_or(0, |index| index.saturating_add(1));
+    line.insert(at.min(line.len()), "raba");
+    format!("hooks={}", line.join(","))
+}
+
 // ------------------------------------------------------------------ LUKS ----
 
 /// Encrypted volumes, from `lsblk --raw --noheadings --output PATH,FSTYPE`.
@@ -327,6 +417,17 @@ pub struct Survey {
     /// not a [`Generator`] — that enum means "rebuild this and RABA is in it",
     /// which is the one thing `mkinitfs` cannot do. See `docs/alpine.md`.
     pub mkinitfs: bool,
+    /// The `hooks=` list of `/etc/tinyramfs/config`, when tinyramfs is what
+    /// builds this machine's image. `None` means it is not installed here; an
+    /// empty list means it is, with no `hooks=` line, which is a generator
+    /// that will source nothing.
+    ///
+    /// Deliberately not a [`Generator`], for a different reason than
+    /// `mkinitfs`: tinyramfs can carry RABA perfectly well, but it takes the
+    /// image to write as a required argument and has no rebuild-everything
+    /// mode. There is no command this program could run on a stranger's
+    /// machine without inventing a path to overwrite.
+    pub tinyramfs: Option<Vec<String>>,
     pub hooks: Option<Vec<String>>,
     pub images: Vec<Image>,
     /// Why there are no images, when the reason is not "there are none".
@@ -390,8 +491,22 @@ pub fn survey(root: &Root) -> Survey {
         Err(why) => (Vec::new(), Some(why)),
     };
     let mkinitfs = root.path("/etc/mkinitfs/mkinitfs.conf").is_file();
+    // The config and not the binary, as above: the file is what the generator
+    // reads, and a machine can have the package installed without it.
+    let tinyramfs = std::fs::read_to_string(root.path("/etc/tinyramfs/config"))
+        .ok()
+        .map(|text| parse_tinyramfs_hooks(&text).unwrap_or_default());
 
-    Survey { generators, init: init(root), mkinitfs, hooks, images, unreadable, tpm: tpm(root) }
+    Survey {
+        generators,
+        init: init(root),
+        mkinitfs,
+        tinyramfs,
+        hooks,
+        images,
+        unreadable,
+        tpm: tpm(root),
+    }
 }
 
 /// Initramfs images in `/boot`, newest first.

@@ -308,6 +308,15 @@ impl Machine {
         self
     }
 
+    /// `/etc/tinyramfs/config`, which is how `survey` decides tinyramfs builds
+    /// the image here, and whose `hooks=` decides whether the splash is in it.
+    fn tinyramfs(self, hooks: &str) -> Machine {
+        std::fs::create_dir_all(self.0.join("etc/tinyramfs")).expect("etc/tinyramfs");
+        std::fs::write(self.0.join("etc/tinyramfs/config"), format!("{hooks}\n"))
+            .expect("tinyramfs config");
+        self
+    }
+
     fn image(self, name: &str) -> Machine {
         std::fs::write(self.0.join("boot").join(name), b"not really an image").expect("an image");
         self
@@ -407,6 +416,39 @@ fn a_machine_with_no_generator_is_told_the_splash_still_works() {
         text.contains("init system"),
         "a machine with no initramfs was left thinking RABA cannot work there:\n{text}"
     );
+}
+
+/// tinyramfs is not a `Generator`, and the dry run still has to report it as
+/// the thing that builds this machine's image. The line about there being no
+/// generator is for machines with nothing that can carry the splash; printing
+/// it above advice for one would be this program contradicting itself.
+#[test]
+fn a_tinyramfs_machine_is_not_told_it_has_no_initramfs() {
+    let scratch = Scratch::new("tinyramfs");
+    with_a_theme(&scratch);
+    let machine = Machine::new(&scratch).tinyramfs("hooks=eudev,raba");
+
+    let output = setup(&scratch, &["--root", machine.arg()]);
+    let text = stdout(&output);
+    assert!(text.contains("tinyramfs"), "{text}");
+    // The phrase in full: "none found" on its own also belongs to the images
+    // section, where it is true here and says something else entirely.
+    assert!(!text.contains("none found. RABA can still"), "{text}");
+    // The rebuild it cannot run for you, named anyway.
+    assert!(text.contains("sudo tinyramfs"), "{text}");
+}
+
+/// The ordering rule tinyramfs will not enforce, caught before the boot that
+/// would show it: `raba` listed before the hook that starts the device manager.
+#[test]
+fn a_tinyramfs_hooks_line_in_the_wrong_order_gets_the_corrected_line() {
+    let scratch = Scratch::new("tinyramfs-order");
+    with_a_theme(&scratch);
+    let machine = Machine::new(&scratch).tinyramfs("hooks=raba,eudev,luks");
+
+    let output = setup(&scratch, &["--root", machine.arg()]);
+    let text = stdout(&output);
+    assert!(text.contains("hooks=eudev,luks,raba"), "{text}");
 }
 
 // --- what it says about HOOKS= ------------------------------------------------

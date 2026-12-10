@@ -14,6 +14,18 @@ control protocol have version numbers of their own — see
   console on `Boot.Timeout` and then stayed resident for the rest of the uptime,
   holding `/run/raba.sock`. Quit services now ship for OpenRC, dinit and s6. runit has
   no ordering and its file says so, offering a condition to wait for instead.
+- **A tinyramfs hook**, for the fourth initramfs generator and the first one
+  outside the three the distributions with the largest user counts use. tinyramfs
+  is POSIX shell, is what the KISS family builds images with, and has real hooks:
+  a build-time file that places the binary, the art and the frozen configuration,
+  and an init-time file sourced before the root filesystem is mounted — the
+  position dracut's `pre-trigger` gives. Two differences from the other three are
+  written down rather than discovered. `hooks=` is evaluated in the order it is
+  written and nothing enforces it, so `raba-setup` reports where `raba` sits
+  relative to the device manager and `luks` and prints the corrected line. And
+  tinyramfs writes the image named on its command line with no
+  rebuild-everything mode, so it is deliberately not a `Generator`: `--apply`
+  will not invent a path to overwrite. See [docs/integration.md](docs/integration.md).
 - **Tier 3b covers Alpine and Gentoo.** Alpine is the first distribution in the suite
   that does not run systemd — musl, busybox init, OpenRC — and the first boot of that
   path produced six defects. Gentoo builds from an image with no Rust installed. See
@@ -52,6 +64,14 @@ control protocol have version numbers of their own — see
 - `raba-setup` no longer tells a runit machine to `cp -r` the whole `runit/` directory into
   `/etc/sv/raba/`. That directory holds the quit service's script too, so the copy put
   `raba-quit-run` inside the splash's own service directory, where `runsv` ignores it.
+- **`serde_json` moves to 1.0.157 and `serde` to 1.0.230.** Three advisories were
+  filed against the `serde_json` releases the lockfile named — RUSTSEC-2026-0649,
+  -0650 and -0659 — and `serde` 1.0.229 was yanked. None of the three is reachable
+  from RABA: they need `serde_json::Value`, a `RawValue`, or a map keyed on `bool`,
+  and `raba-gen` reads `.dur` files into typed structs using none of them. The bump
+  is for the dependency audit, not for a defect anyone can trigger. Neither crate is
+  linked into the boot binary; both exist only in the authoring tool, which never
+  enters an initramfs.
 
 ### Fixed
 

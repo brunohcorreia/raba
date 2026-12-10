@@ -20,7 +20,7 @@ path = "src/main.rs"
 [dependencies]
 raba-core = { path = "../raba-core", version = "0.1.0" }
 raba-term = { path = "../raba-term", version = "0.1.0" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.1"
 # .dur import: gzipped JSON. Both are budgeted for in DEPENDENCIES.md -- raba-gen
 # never enters an initramfs, so neither does the gzip code.

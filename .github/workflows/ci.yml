@@ -80,6 +80,8 @@ jobs:
           shellcheck --severity=warning --shell=dash \
             integration/initramfs-tools/hooks/raba \
             integration/initramfs-tools/scripts/init-premount/raba \
+            integration/tinyramfs/raba/raba \
+            integration/tinyramfs/raba/raba.init \
             integration/init/runit/raba/run \
             integration/init/runit/raba/finish \
             integration/init/s6/raba/run
